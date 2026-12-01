@@ -101,7 +101,6 @@ const SOURCE = {
   config: path.join(REPO_ROOT, "config.default.jsonc"),
   claudeStatusline: path.join(REPO_ROOT, "dist", "statusline", "claude-statusline.mjs"),
   codexStatusline: path.join(REPO_ROOT, "dist", "statusline", "codex-statusline.mjs"),
-  opencodeUsagePlugin: path.join(REPO_ROOT, "dist", "usage", "opencode-plugin.mjs"),
   opencodeUsageTui: path.join(REPO_ROOT, "dist", "usage", "opencode-tui.mjs"),
   piUsageExtension: path.join(REPO_ROOT, "dist", "usage", "pi-extension.mjs"),
   dshUsagePlugin: path.join(REPO_ROOT, "dist", "usage", "dsh-plugin.mjs"),
@@ -200,6 +199,12 @@ function isOpenCodeUsageTuiEntry(entry) {
 }
 
 function updateOpenCodeTuiConfig(file, { remove, dryRun }) {
+  updateOpenCodePlugins(file, {
+    remove, dryRun, spec: pathToFileURL(RUNTIME.opencodeUsageTui).href, owns: isOpenCodeUsageTuiEntry,
+  });
+}
+
+function updateOpenCodePlugins(file, { remove, dryRun, spec, owns }) {
   const exists = fs.existsSync(file);
   const currentText = exists ? fs.readFileSync(file, "utf8") : "{}\n";
   const errors = [];
@@ -208,20 +213,27 @@ function updateOpenCodeTuiConfig(file, { remove, dryRun }) {
     throw new Error(`Cannot parse ${file} as JSONC`);
   }
 
-  const plugins = Array.isArray(current.plugin) ? current.plugin : [];
-  const next = plugins.filter((entry) => !isOpenCodeUsageTuiEntry(entry));
-  if (!remove) next.push(pathToFileURL(RUNTIME.opencodeUsageTui).href);
-  if (JSON.stringify(plugins) === JSON.stringify(next)) {
-    console.log(`  kept existing ${file}`);
+  const plugins = current.plugin ?? [];
+  if (!Array.isArray(plugins)) throw new Error(`Expected a plugin array in ${file}`);
+  if (!remove && plugins.some(owns)) return;
+  const eol = currentText.includes("\r\n") ? "\r\n" : "\n";
+  const options = { formattingOptions: { insertSpaces: true, tabSize: 2, eol } };
+  let updated = currentText;
+  if (remove) {
+    if (!plugins.some(owns)) return;
+    if (plugins.every(owns)) updated = applyEdits(updated, modify(updated, ["plugin"], undefined, options));
+    else for (let i = plugins.length - 1; i >= 0; i--) {
+      if (owns(plugins[i])) updated = applyEdits(updated, modify(updated, ["plugin", i], undefined, options));
+    }
+  } else {
+    updated = applyEdits(updated, modify(updated, current.plugin ? ["plugin", -1] : ["plugin"],
+      current.plugin ? spec : [spec], options));
+  }
+  if (dryRun) {
+    console.log(`  [dry-run] would ${remove ? "remove the usage plugin from" : "register the usage plugin in"} ${file}`);
     return;
   }
-
-  const eol = currentText.includes("\r\n") ? "\r\n" : "\n";
-  const edits = modify(currentText, ["plugin"], next.length > 0 ? next : undefined, {
-    formattingOptions: { insertSpaces: true, tabSize: 2, eol },
-  });
-  const updated = applyEdits(currentText, edits).replace(/\s*$/, "") + eol;
-  writeText(file, updated, dryRun);
+  writeText(file, updated, false);
 }
 
 // Keys present in defaults but absent in current, as jsonc-parser edit paths.
@@ -329,8 +341,10 @@ function installRuntimeAssets(opts) {
       if (!opts.codexStatusline) addFile(SOURCE.codexUsageHook, RUNTIME.codexUsageHook);
     }
     if (opts.agents.includes("opencode")) {
-      addFile(SOURCE.opencodeUsagePlugin, RUNTIME.opencodeUsagePlugin);
       addFile(SOURCE.opencodeUsageTui, RUNTIME.opencodeUsageTui);
+      for (const file of OPENCODE_USAGE_FILES) {
+        addFile(path.join(REPO_ROOT, OPENCODE_USAGE_DIR, file), path.join(INSTALL_ROOT, OPENCODE_USAGE_DIR, file));
+      }
     }
     for (const agent of opts.agents.filter((name) => name === "grok" || Object.hasOwn(COMMAND_STATUSLINES, name))) {
       const script = commandStatuslineScript(agent);
@@ -1291,6 +1305,8 @@ function runCodex(opts) {
 
 const OPENCODE_STUB_NAME = "agent-tools-usage.js";
 const OPENCODE_LOG_STUB_NAME = "agent-tools-log.js";
+const OPENCODE_USAGE_DIR = path.join("dist", "usage", "opencode");
+const OPENCODE_USAGE_FILES = ["package.json", "cli.mjs", "server.mjs", "gui-experimental.cjs"];
 
 function runOpencodeLog(opts) {
   const configDir = opencodeConfigDir(opts);
@@ -1378,24 +1394,29 @@ function runOpencode(opts) {
   const configDir = opencodeConfigDir(opts);
   const stub = path.join(configDir, "plugins", OPENCODE_STUB_NAME);
   const tuiConfig = path.join(configDir, "tui.json");
+  const json = path.join(configDir, "opencode.json");
+  const jsonc = path.join(configDir, "opencode.jsonc");
+  const serverConfig = fs.existsSync(jsonc) ? jsonc : json;
+  const usageSpec = pathToFileURL(path.join(INSTALL_ROOT, OPENCODE_USAGE_DIR)).href;
   console.log(`opencode (global): ${configDir}`);
 
-  if (opts.uninstall) {
-    if (fs.existsSync(stub)) removeFile(stub, opts.dryRun);
-    else console.log("  no agent-tools server plugin found; nothing to remove.");
-    updateOpenCodeTuiConfig(tuiConfig, { remove: true, dryRun: opts.dryRun });
-    console.log("  - usage plugin");
-    return;
+  for (const file of new Set([serverConfig, json, jsonc])) {
+    if (file !== serverConfig && !fs.existsSync(file)) continue;
+    // OpenCode 1 reads "plugin"; OpenCode 2 also accepts it as a package declaration.
+    updateOpenCodePlugins(file, {
+      remove: opts.uninstall || file !== serverConfig,
+      dryRun: opts.dryRun,
+      spec: usageSpec,
+      owns: (entry) => (Array.isArray(entry) ? entry[0] : entry) === usageSpec,
+    });
   }
-
-  const target = pathToFileURL(RUNTIME.opencodeUsagePlugin).href;
-  const contents =
+  const managedStub =
     "// Generated by agent-tools installer; do not edit.\n" +
-    `export { AgentToolsUsage } from ${JSON.stringify(target)};\n`;
-  writeText(stub, contents, opts.dryRun);
-  updateOpenCodeTuiConfig(tuiConfig, { remove: false, dryRun: opts.dryRun });
-  console.log("  + usage plugin (session idle + TUI)");
-  if (!opts.dryRun) console.log("  NOTE: restart opencode to load the agent-tools usage plugin.");
+    `export { AgentToolsUsage } from ${JSON.stringify(pathToFileURL(RUNTIME.opencodeUsagePlugin).href)};\n`;
+  if (fs.existsSync(stub) && fs.readFileSync(stub, "utf8") === managedStub) removeFile(stub, opts.dryRun);
+  updateOpenCodeTuiConfig(tuiConfig, { remove: opts.uninstall, dryRun: opts.dryRun });
+  console.log(opts.uninstall ? "  - usage plugin" : "  + usage plugin (CLI and Desktop)");
+  if (!opts.uninstall && !opts.dryRun) console.log("  Restart OpenCode to load the usage plugin.");
 }
 
 // ---- Pi: native extension tool plus the capability-owned skill. ----

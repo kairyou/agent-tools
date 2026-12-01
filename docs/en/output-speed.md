@@ -12,6 +12,7 @@ Token counts come from the agent's usage records.
 | Codex | Transcript timestamps from the preceding user input or tool result to model response completion. |
 | Pi | Times the first through last output chunk, including text, thinking, and tool arguments. |
 | OpenCode | Times the first through last text or reasoning output. Responses containing tool calls have no speed reading. |
+| OpenCode Desktop | From the first output token to the end of the model response stream. |
 | ZCode | From first output to request completion. |
 | DeepSeek Harness | Built-in session output speed in the footer. |
 | Copilot CLI | Request duration minus the time to first output, matched to the assistant response by API call ID. |

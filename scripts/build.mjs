@@ -55,6 +55,31 @@ async function buildClaudeDesktopPlugin(stage, options) {
   fs.writeFileSync(path.join(dir, "hooks", "hooks.json"), '{"modules":["./register.js"]}\n');
 }
 
+async function buildOpenCodePlugin(stage, options) {
+  const src = path.join(ROOT, "capabilities", "usage");
+  const dir = path.join(stage, "opencode");
+  await build({
+    ...options,
+    entryPoints: [path.join(src, "opencode-server.mjs")],
+    outfile: path.join(dir, "server.mjs"),
+  });
+  await build({
+    entryPoints: [path.join(src, "opencode-desktop.mjs")],
+    outfile: path.join(dir, "gui-experimental.cjs"),
+    bundle: true,
+    format: "cjs",
+    target: "es2022",
+    external: ["@opencode/plugin/gui", "solid-js"],
+  });
+  fs.writeFileSync(path.join(dir, "package.json"), `${JSON.stringify({
+    name: "agent-tools-usage",
+    version: PACKAGE_VERSION,
+    // Older OpenCode CLI versions import the package directly.
+    main: "./cli.mjs",
+    exports: { "./server": "./server.mjs", "./gui-experimental": "./gui-experimental.cjs" },
+  }, null, 2)}\n`);
+}
+
 const TARGETS = {
   statusline: {
     entryPoints: {
@@ -71,7 +96,7 @@ const TARGETS = {
       "copilot-statusline": path.join(ROOT, "capabilities", "usage", "copilot-statusline.mjs"),
       "qwen-statusline": path.join(ROOT, "capabilities", "usage", "qwen-statusline.mjs"),
       "grok-statusline": path.join(ROOT, "capabilities", "usage", "grok-statusline.mjs"),
-      "opencode-plugin": path.join(ROOT, "capabilities", "usage", "opencode-plugin.mjs"),
+      "opencode/cli": path.join(ROOT, "capabilities", "usage", "opencode-plugin.mjs"),
       "opencode-tui": path.join(ROOT, "capabilities", "usage", "opencode-tui.mjs"),
       "pi-extension": path.join(ROOT, "capabilities", "usage", "pi-extension.mjs"),
       "dsh-plugin": path.join(ROOT, "capabilities", "usage", "dsh-plugin.mjs"),
@@ -140,6 +165,7 @@ for (const [name, { entryPoints, external = [] }] of Object.entries(TARGETS)) {
       await buildZcodeMarketplace(stage, options);
       await buildPaseoPlugin(stage, options);
       await buildClaudeDesktopPlugin(stage, options);
+      await buildOpenCodePlugin(stage, options);
     }
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.renameSync(stage, outDir);

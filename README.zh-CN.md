@@ -135,11 +135,11 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 
 - **Codex CLI** — 0.171.0 起优先在底栏显示. 如有提示, 在 `/hooks` 中批准用量通知. 可用 `$at-usage` 查询.
 - **ChatGPT 桌面端** — 本地 Codex 会话右侧 **+ → More tools → Agent Tools usage**. 若无法访问 `web-sandbox.oaiusercontent.com`, 用 `$at-usage` 查网关用量.
-- **OpenCode** — 会话空闲时弹出用量提示, 也可用 `/at-usage` 查询.
+- **OpenCode** — CLI 1.x 自动弹出用量提示. 桌面版 2.4.3 在本地会话的输入框上方显示用量 (点击可看详情).
 - **Pi** — 在底栏显示用量.
 - **ZCode** — 桌面版底栏显示网关用量, 可选显示 `tok/s`.
 - **DeepSeek Harness** — 底栏显示网关用量, 也可用 `/at-usage` 查询.
-- **Paseo** — 启用插件后, 新开或重载 Claude / Codex 会话. 点击输入框上方的用量查看详情.
+- **Paseo** — 启用插件后, 新开或重载 Claude / Codex 会话. 用量显示在输入框上方 (点击可看详情).
 - **Copilot CLI** — 在原生底栏项旁显示网关用量, 可选显示 `tok/s`.
 - **Qwen Code** — 按用户设置中唯一的模型显示名匹配网关用量, 底栏也可显示 `tok/s`.
 - **Grok Build** — 底栏显示网关用量, 可选显示 `tok/s`.

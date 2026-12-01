@@ -137,11 +137,11 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 
 - **Codex CLI** — 0.171.0+ uses the footer when compatible. Approve usage notices in `/hooks` if prompted. Query anytime with `$at-usage`.
 - **ChatGPT desktop app** — In a local Codex conversation, choose **+ → More tools → Agent Tools usage** in the right panel. If `web-sandbox.oaiusercontent.com` is blocked, check gateway usage with `$at-usage`.
-- **OpenCode** — shows a toast when the session goes idle, or on demand with `/at-usage`.
+- **OpenCode** — CLI 1.x shows usage in a toast. Desktop 2.4.3 shows usage above the input in local sessions (click for details).
 - **Pi** — displays usage in the footer.
 - **ZCode** — the desktop footer shows gateway usage and optional `tok/s`.
 - **DeepSeek Harness** — shows gateway usage in the footer or on demand with `/at-usage`.
-- **Paseo** — enable plugins, then start or reload a Claude or Codex session. Click the usage above the input box for details.
+- **Paseo** — enable plugins, then start or reload a Claude or Codex session. Usage appears above the input (click for details).
 - **Copilot CLI** — adds gateway usage and optional `tok/s` alongside its built-in footer items.
 - **Qwen Code** — shows gateway usage for models with a unique display name in user settings. The footer can also show `tok/s`.
 - **Grok Build** — shows gateway usage and optional `tok/s` in the footer.

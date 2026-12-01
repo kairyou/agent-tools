@@ -8,9 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname } from "node:path";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SERVER_PLUGIN = join(ROOT, "dist", "usage", "opencode-plugin.mjs");
+const SERVER_PLUGIN = join(ROOT, "dist", "usage", "opencode", "cli.mjs");
 const TUI_PLUGIN = join(ROOT, "dist", "usage", "opencode-tui.mjs");
-// Both bundles share core.mjs, which resolves the installation home once.
 const AGENT_HOME = mkdtempSync(join(tmpdir(), "agent-tools-opencode-usage-"));
 
 function withServer(handler, run) {

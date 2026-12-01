@@ -1,4 +1,4 @@
-import { queryProviderUsage } from "./core.mjs";
+import { queryProviderUsage } from "./lib/query.mjs";
 import { usageAccountCacheKey } from "./lib/cache-policy.mjs";
 import { agentConfig } from "./lib/config.mjs";
 import { formatOutputSpeed, withOutputSpeed } from "./lib/output-speed.mjs";

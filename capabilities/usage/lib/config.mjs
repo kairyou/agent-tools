@@ -11,7 +11,8 @@ import { parse as parseJsonc } from "jsonc-parser";
 function installedUsageHome() {
   // Installed usage bundles sit next to the statusline's dist directory.
   // A launcher may no longer have the environment used to install them.
-  const directory = dirname(fileURLToPath(import.meta.url));
+  const entry = dirname(fileURLToPath(import.meta.url));
+  const directory = basename(entry) === "opencode" ? dirname(entry) : entry;
   const dist = dirname(directory);
   if (basename(directory) !== "usage" || basename(dist) !== "dist") return "";
   const home = dirname(dist);
