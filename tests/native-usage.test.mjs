@@ -192,6 +192,91 @@ test("ZCode uses the saved session provider and only falls back when selection i
   });
 });
 
+test("Grok refreshes the selected gateway on timer runs and only reads cache on state runs", async (t) => {
+  const grokHome = join(home, "grok");
+  const runtime = join(grokHome, "runtime");
+  mkdirSync(grokHome);
+  t.after(() => rmSync(grokHome, { recursive: true, force: true }));
+  const script = fileURLToPath(new URL("dist/usage/grok-statusline.mjs", root));
+  const status = (id, trigger = "state", payload = {}) => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [script], {
+      env: {
+        ...process.env, AGENT_TOOLS_HOME: runtime, GROK_HOME: grokHome, GROK_CONFIG: "", GROK_CONFIG_PATH: "",
+        PROVIDER_USAGE_PRESET: "sub2api", MISSING_GROK_FIXTURE_KEY: "", FIXTURE_B_KEY: "fixture-b",
+      },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { output += chunk; });
+    child.on("error", reject);
+    child.on("close", (code) => code === 0 ? resolve(output) : reject(new Error(`Grok status command exited ${code}`)));
+    child.stdin.end(JSON.stringify({ model: { id }, trigger, ...payload }));
+  });
+  let requests = 0;
+  await withGateway(async (base) => {
+    writeFileSync(join(grokHome, "config.toml"), `
+[model.a]
+model = "upstream-a"
+base_url = "${base}/a/v1"
+api_key = "fixture-a"
+[model.b]
+model = "upstream-b"
+model_provider = "relay"
+[model_providers.relay]
+base_url = "${base}/b/v1"
+env_key = ["MISSING_GROK_FIXTURE_KEY", "FIXTURE_B_KEY"]
+[model.ambiguous]
+model = "upstream-a"
+base_url = "${base}/b/v1"
+api_key = "fixture-b"
+`);
+    assert.equal(await status("a"), "");
+    assert.equal(requests, 0);
+    assert.equal(await status("upstream-a", "refresh_interval"), "");
+    assert.equal(await status("grok-4.5", "refresh_interval"), "");
+    assert.equal(requests, 0);
+    assert.equal(await status("a", "refresh_interval"), "balance $10.0");
+    assert.equal(await status("upstream-b"), "");
+    assert.equal(await status("upstream-b", "refresh_interval"), "balance $20.0");
+    assert.equal(await status("a"), "balance $10.0");
+    assert.equal(await status("b", "refresh_interval"), "balance $20.0");
+
+    const transcript = join(grokHome, "updates.jsonl");
+    const payload = { transcript_path: transcript, session_id: "session" };
+    const chunk = (promptId, agentTimestampMs, sessionId = "session") => ({
+      params: {
+        sessionId, update: { sessionUpdate: "agent_message_chunk" },
+        _meta: { promptId, streamStartMs: 2000, agentTimestampMs },
+      },
+    });
+    const complete = (promptId, modelCalls = 1, stopReason = "end_turn") => ({
+      params: {
+        sessionId: "session",
+        update: { sessionUpdate: "turn_completed", prompt_id: promptId, stop_reason: stopReason,
+          usage: { modelCalls, outputTokens: 20 } },
+        _meta: { agentTimestampMs: 18000 },
+      },
+    });
+    const valid = [chunk("p1", 2250), chunk("p1", 2500), chunk("p1", 2800, "another-session"), complete("p1")];
+    const writeUpdates = (...events) => writeFileSync(transcript, events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    writeUpdates(...valid);
+    assert.equal(await status("a", "state", payload), "balance $10.0");
+
+    mkdirSync(runtime, { recursive: true });
+    writeFileSync(join(runtime, "config.jsonc"), JSON.stringify({ providerUsage: { outputSpeed: true } }));
+    assert.equal(await status("a", "state", payload), "balance $10.0 | 40.0 tok/s");
+    assert.equal(await status("official", "state", payload), "40.0 tok/s");
+    assert.equal(await status("a", "state", { ...payload, session_id: "another-session" }), "balance $10.0");
+    writeUpdates(...valid, complete("p2"));
+    assert.equal(await status("a", "state", payload), "balance $10.0");
+    writeUpdates(...valid, chunk("p2", 2500), complete("p2", 2));
+    assert.equal(await status("a", "state", payload), "balance $10.0");
+    writeUpdates(...valid, chunk("p2", 2500), complete("p2", 1, "error"));
+    assert.equal(await status("a", "state", payload), "balance $10.0");
+    assert.equal(requests, 2);
+  }, () => { requests++; });
+});
+
 test("DSH dock and slash command share quota without adding speed or returning the previous provider", async () => {
   let requests = 0;
   let releaseA;

@@ -16,8 +16,10 @@ Token 数取自 Agent 的用量记录.
 | DeepSeek Harness | 底栏内置会话输出速度. |
 | Copilot CLI | 通过请求 ID 匹配助手响应, 用请求总耗时减去首段输出等待时间. |
 | Qwen Code | 匹配主 Agent 响应, 使用日志记录的生成耗时. |
+| Grok Build | 单次模型请求的流式输出开始到最后一段输出. |
 
-开启 `tok/s` 见 [Claude Code 安装说明](../../README.zh-CN.md#claude-code).
+Grok Build, Copilot CLI 和 Qwen Code 将 `providerUsage.outputSpeed` 设为 `true` 即可显示 `tok/s`.
+Claude 见 [Claude Code 安装说明](../../README.zh-CN.md#claude-code).
 
 Claude Code CLI 通过响应 ID 和用量校验耗时是否只对应一次响应.
 计时缺失或无法确认时, 改用用户输入或工具结果到响应完成的日志时间估算.

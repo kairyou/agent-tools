@@ -89,7 +89,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | 功能 | 安装项 | Agent (`-a`) |
 | --- | :---: | --- |
 | Claude Code CLI 状态栏 | `statusline` | `claude` |
-| 网关用量 | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen` |
+| 网关用量 | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok` |
 | 跨模型识图 | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 | 会话工作日志 | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 
@@ -142,6 +142,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **Paseo** — 启用插件后, 新开或重载 Claude / Codex 会话. 点击输入框上方的用量查看详情.
 - **Copilot CLI** — 在原生底栏项旁显示网关用量, 可选显示 `tok/s`.
 - **Qwen Code** — 按用户设置中唯一的模型显示名匹配网关用量, 底栏也可显示 `tok/s`.
+- **Grok Build** — 底栏显示网关用量, 可选显示 `tok/s`.
 
 安装或更新后重启 Agent, Pi 也可运行 `/reload`.
 

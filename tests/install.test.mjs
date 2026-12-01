@@ -9,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { parse as parseJsonc } from "jsonc-parser";
+import { getStaticTOMLValue, parseTOML } from "toml-eslint-parser";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INSTALL_SCRIPT = join(ROOT, "scripts", "install.mjs");
@@ -113,6 +114,53 @@ for (const [agent, settingsKey] of [["copilot", "COPILOT_HOME"], ["qwen", "QWEN_
     assert.equal(read(), customized);
   });
 }
+
+test("Grok usage preserves TOML comments and an existing user status line", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "agent-tools-grok-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const runtime = join(home, "runtime with spaces");
+  const config = join(home, "config.toml");
+  const env = { AGENT_TOOLS_HOME: runtime, GROK_HOME: home };
+  const args = ["usage", "-a", "grok"];
+  const read = () => readFileSync(config, "utf8");
+  const original = '# keep comment\r\nui = { theme = "dark" }\r\n';
+  writeFileSync(config, original);
+  runInstall([...args, "--dry-run"], env);
+  assert.equal(read(), original);
+  assert.equal(existsSync(runtime), false);
+  runInstall(args, env);
+  const installed = read();
+  const { ui } = getStaticTOMLValue(parseTOML(installed));
+  assert.equal(ui.theme, "dark");
+  assert.equal(ui.status_line.type, "command");
+  const entry = process.platform === "win32" ? "grok-statusline.cmd" : "grok-statusline.mjs";
+  const launcher = join(runtime, "dist", "usage", entry);
+  assert.equal(ui.status_line.command, process.platform === "win32" ? launcher : `node '${launcher.replaceAll("'", "'\\''")}'`);
+  assert.ok(existsSync(launcher));
+  assert.ok(existsSync(join(runtime, "dist", "usage", "grok-statusline.mjs")));
+  runInstall(args, env);
+  assert.equal(read(), installed);
+  runInstall([...args, "--uninstall"], env);
+  assert.equal(read(), original);
+
+  const uiWithOtherSettings = '[ui]\ntheme = "dark"\n';
+  const otherTable = '[models]\ndefault = "fixture"\n';
+  const statusLineEntries = Object.entries(ui.status_line).map(([key, value]) => `${key} = ${JSON.stringify(value)}\n`);
+  for (const section of [
+    "[ui.status_line]\n" + statusLineEntries.join(""),
+    statusLineEntries.map((entry) => "status_line." + entry).join(""),
+  ]) {
+    writeFileSync(config, uiWithOtherSettings + section + otherTable);
+    runInstall([...args, "--uninstall"], env);
+    assert.equal(read(), uiWithOtherSettings + otherTable);
+  }
+
+  const customized = '[ui.status_line]\ntype = "builtin"\nitems = ["model"]\n';
+  writeFileSync(config, customized);
+  runInstall(args, env);
+  runInstall([...args, "--uninstall"], env);
+  assert.equal(read(), customized);
+});
 
 test("Codex usage follows the CLI version while preserving other hooks", () => {
   const home = mkdtempSync(join(tmpdir(), "agent-tools-codex-statusline-"));

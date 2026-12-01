@@ -31,6 +31,7 @@
 //   paseo    -> Paseo daemon plugin (usage only)
 //   copilot  -> ~/.copilot/settings.json (usage footer)
 //   qwen     -> ~/.qwen/settings.json (usage footer)
+//   grok     -> ~/.grok/config.toml (usage footer)
 // Runtime scripts are copied into ~/.agent-tools so this installer can be
 // run via npx from GitHub without requiring a persistent local clone.
 //
@@ -41,7 +42,7 @@
 //   agent-tools <capabilities> [options]
 //
 // Options:
-//   -a, --agent <names>       Target agents: claude | codex | opencode | pi | zcode | dsh | paseo | copilot | qwen.
+//   -a, --agent <names>       Target agents: claude | codex | opencode | pi | zcode | dsh | paseo | copilot | qwen | grok.
 //                             Default: claude.
 //   --settings <path>         Override the Claude settings.json (for testing).
 //   --codex-hooks <path>      Override the Codex hooks.json (for testing).
@@ -68,6 +69,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import crossSpawn from "cross-spawn";
 import { applyEdits, createScanner, findNodeAtLocation, modify, parse as parseJsonc, parseTree, SyntaxKind } from "jsonc-parser";
 import { codexStatuslineConflict, editCodexStatusline } from "./codex-statusline-config.mjs";
+import { getStaticTOMLValue, parseTOML } from "toml-eslint-parser";
+import { setTomlValue } from "./toml-config.mjs";
 import { usageCliHome } from "../capabilities/usage/lib/cli-settings.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -132,6 +135,8 @@ const COMMAND_STATUSLINES = { copilot: ["statusLine"], qwen: ["ui", "statusLine"
 // These hosts run a new command each repaint. Give background quota refreshes
 // a chance to appear soon after startup without polling the gateway more often.
 const COMMAND_STATUSLINE_REFRESH_SECONDS = 5;
+// Grok's timer gives a new session its first reading; the shared cache limits requests to once per minute.
+const GROK_STATUSLINE_REFRESH_SECONDS = 15;
 const AGENT_CAPS = {
   claude: ["statusline", "usage", "vision", "log"],
   codex: ["usage", "vision", "log"],
@@ -142,6 +147,7 @@ const AGENT_CAPS = {
   paseo: ["usage"],
   copilot: ["usage"],
   qwen: ["usage"],
+  grok: ["usage"],
 };
 const ALL_AGENTS = Object.keys(AGENT_CAPS);
 const VISION_MCP_NAME = "agent-tools-vision";
@@ -326,9 +332,13 @@ function installRuntimeAssets(opts) {
       addFile(SOURCE.opencodeUsagePlugin, RUNTIME.opencodeUsagePlugin);
       addFile(SOURCE.opencodeUsageTui, RUNTIME.opencodeUsageTui);
     }
-    for (const agent of opts.agents.filter((name) => Object.hasOwn(COMMAND_STATUSLINES, name))) {
+    for (const agent of opts.agents.filter((name) => name === "grok" || Object.hasOwn(COMMAND_STATUSLINES, name))) {
       const script = commandStatuslineScript(agent);
       addFile(path.join(REPO_ROOT, script), path.join(INSTALL_ROOT, script));
+    }
+    if (opts.agents.includes("grok") && process.platform === "win32") {
+      const launcher = path.join("dist", "usage", "grok-statusline.cmd");
+      addFile(path.join(REPO_ROOT, launcher), path.join(INSTALL_ROOT, launcher));
     }
     addFile(SOURCE.usageScript, RUNTIME.usageScript);
     addFile(SOURCE.usageCli, RUNTIME.usageCli);
@@ -1983,6 +1993,36 @@ function runCommandStatusline(agent, opts) {
   if (!opts.uninstall && !opts.dryRun) console.log("  Restart the CLI to see gateway usage in the footer.");
 }
 
+function runGrokUsage(opts) {
+  const file = path.join(usageCliHome("grok"), "config.toml");
+  const original = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const source = original.slice(bom.length);
+  const segments = ["ui", "status_line"];
+  const current = getStaticTOMLValue(parseTOML(source)).ui?.status_line;
+  const script = path.resolve(INSTALL_ROOT, commandStatuslineScript("grok"));
+  // On Windows Grok tries the whole command as a filename. A Node command with
+  // an absolute script path can fail with ERROR_INVALID_NAME before shell fallback.
+  const command = process.platform === "win32" ? script.replace(/\.mjs$/, ".cmd") :
+    `node '${script.replaceAll("'", "'\\''")}'`;
+  const ownsStatusline = current?.type === "command" && current.command === command;
+  console.log(`grok usage: ${file}`);
+  if (opts.uninstall ? !ownsStatusline : current !== undefined) {
+    if (!opts.uninstall && !ownsStatusline) console.log("  Kept existing status line.");
+    return;
+  }
+
+  const desired = `{ type = "command", command = ${JSON.stringify(command)}, refresh_interval = ${GROK_STATUSLINE_REFRESH_SECONDS} }`;
+  const updated = setTomlValue(source, segments, opts.uninstall ? null : desired);
+  parseTOML(updated);
+  if (opts.dryRun) {
+    console.log(`  [dry-run] would ${opts.uninstall ? "remove" : "configure"} the Grok usage status line.`);
+    return;
+  }
+  if (updated !== source) writeText(file, bom + updated, false);
+  if (!opts.uninstall) console.log("  Restart Grok Build to see gateway usage in the footer.");
+}
+
 const AGENTS = {
   claude: runClaude,
   codex: runCodex,
@@ -1993,6 +2033,7 @@ const AGENTS = {
   paseo: runPaseo,
   copilot: (opts) => runCommandStatusline("copilot", opts),
   qwen: (opts) => runCommandStatusline("qwen", opts),
+  grok: runGrokUsage,
 };
 
 function main() {

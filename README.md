@@ -90,7 +90,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | Feature | Install | Agent (`-a`) |
 | --- | :---: | --- |
 | Claude Code CLI status line | `statusline` | `claude` |
-| Gateway usage | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen` |
+| Gateway usage | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok` |
 | Cross-model image understanding | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 | Session work logs | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 
@@ -144,6 +144,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **Paseo** — enable plugins, then start or reload a Claude or Codex session. Click the usage above the input box for details.
 - **Copilot CLI** — adds gateway usage and optional `tok/s` alongside its built-in footer items.
 - **Qwen Code** — shows gateway usage for models with a unique display name in user settings. The footer can also show `tok/s`.
+- **Grok Build** — shows gateway usage and optional `tok/s` in the footer.
 
 Restart your agent after installing or updating. In Pi, you can use `/reload`.
 

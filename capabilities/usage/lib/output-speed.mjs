@@ -148,6 +148,33 @@ export function qwenOutputSpeed(file, sessionId) {
   return "";
 }
 
+export function grokOutputSpeed({ transcript_path: file, session_id: sessionId }) {
+  if (typeof file !== "string" || !file || typeof sessionId !== "string" || !sessionId) return "";
+  const events = transcriptTail(file).flatMap(({ params }) => params?.sessionId === sessionId ? [params] : []);
+  const index = events.findLastIndex(({ update }) => update?.sessionUpdate === "turn_completed");
+  const turn = events[index]?.update;
+  const tokens = turn?.usage?.outputTokens;
+  // Grok records token counts per turn. Use them only when they cover one model response.
+  if (!turn?.prompt_id || turn.stop_reason !== "end_turn" || turn.usage?.modelCalls !== 1 ||
+      !Number.isSafeInteger(tokens) || tokens <= 0) return "";
+
+  let start;
+  let end;
+  for (let i = index - 1; i >= 0; i--) {
+    const { update, _meta: meta } = events[i];
+    if (update?.sessionUpdate === "turn_completed") break;
+    if (meta?.promptId !== turn.prompt_id ||
+        !["agent_message_chunk", "agent_thought_chunk"].includes(update?.sessionUpdate)) continue;
+    const { streamStartMs, agentTimestampMs } = meta;
+    if (!Number.isSafeInteger(streamStartMs) || streamStartMs <= 0 ||
+        !Number.isSafeInteger(agentTimestampMs) || agentTimestampMs < streamStartMs ||
+        (start !== undefined && start !== streamStartMs)) return "";
+    start = streamStartMs;
+    end = Math.max(end ?? start, agentTimestampMs);
+  }
+  return formatOutputSpeed(tokens, end - start);
+}
+
 export function agentOutputSpeed(agent, { transcriptPath, cwd, sessionId, turnId, agentHome } = {}) {
   try {
     if (agent === "zcode") return zcodeOutputSpeed({ sessionId, turnId, cwd });

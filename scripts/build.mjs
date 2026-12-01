@@ -70,6 +70,7 @@ const TARGETS = {
       "codex-hook": path.join(ROOT, "capabilities", "usage", "codex-hook.mjs"),
       "copilot-statusline": path.join(ROOT, "capabilities", "usage", "copilot-statusline.mjs"),
       "qwen-statusline": path.join(ROOT, "capabilities", "usage", "qwen-statusline.mjs"),
+      "grok-statusline": path.join(ROOT, "capabilities", "usage", "grok-statusline.mjs"),
       "opencode-plugin": path.join(ROOT, "capabilities", "usage", "opencode-plugin.mjs"),
       "opencode-tui": path.join(ROOT, "capabilities", "usage", "opencode-tui.mjs"),
       "pi-extension": path.join(ROOT, "capabilities", "usage", "pi-extension.mjs"),
@@ -135,6 +136,7 @@ for (const [name, { entryPoints, external = [] }] of Object.entries(TARGETS)) {
 
     if (name === "usage") {
       fs.copyFileSync(path.join(ROOT, "capabilities", "usage", "dsh-package.json"), path.join(stage, "package.json"));
+      fs.copyFileSync(path.join(ROOT, "capabilities", "usage", "grok-statusline.cmd"), path.join(stage, "grok-statusline.cmd"));
       await buildZcodeMarketplace(stage, options);
       await buildPaseoPlugin(stage, options);
       await buildClaudeDesktopPlugin(stage, options);
