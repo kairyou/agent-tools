@@ -42,6 +42,7 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
       - name: Fetch pending upstream
+        id: fetch
         if: steps.existing.outputs.count == '0'
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
@@ -51,11 +52,20 @@ jobs:
             args+=(--version "$REQUESTED_VERSION")
           fi
           set -o pipefail
-          npm run claude-skills:fetch -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/claude-skill-fetch.log"
+          if npm run claude-skills:fetch -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/claude-skill-fetch.log"; then
+            echo "fetched=true" >> "$GITHUB_OUTPUT"
+          else
+            status=("${PIPESTATUS[@]}")
+            if [[ "${status[0]}" == 3 && "${status[1]}" == 0 && "$GITHUB_EVENT_NAME" == schedule ]]; then
+              echo "::warning title=Claude skill sync skipped::The official package has no entry-point JavaScript source. See the fetch log for the version."
+            else
+              exit 1
+            fi
+          fi
 
       - name: Render and verify final candidate
         id: candidate
-        if: steps.existing.outputs.count == '0'
+        if: steps.fetch.outputs.fetched == 'true'
         run: |
           if [ ! -f tools/claude-skill-sync/upstream/pending.json ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"

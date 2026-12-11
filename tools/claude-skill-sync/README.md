@@ -27,6 +27,9 @@ PR. Review the official snapshot and generated skills together. While a sync PR
 is open, later runs leave its branch untouched. Merge accepts the snapshot;
 publishing remains separate.
 
+Scheduled runs warn and skip candidate generation when the upstream Bun
+executable ships without entry-point source. Manual runs report that as an error.
+
 If extraction or validation fails, download `claude-skill-sync-diagnostics` from
 the run for fetch/render logs and available snapshots. No fallback to older text
 is used.

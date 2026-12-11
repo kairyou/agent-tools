@@ -28,6 +28,34 @@ function rejectWrittenBindings(body, bindings) {
   }
 }
 
+export class SourceLessBundleError extends Error {}
+
+function hasSourceLessEntryPoint(bundle) {
+  // Bun's 64-bit standalone graph ends with Offsets followed by this trailer.
+  // See src/standalone_graph/StandaloneModuleGraph.rs in Bun.
+  const trailer = "\n---- Bun! ----\n";
+  const footerSize = 32;
+  const offsets = bundle.lastIndexOf(trailer) - footerSize;
+  if (offsets < 8) return false;
+  const size = bundle.readBigUInt64LE(offsets);
+  const hasCompiledProgram = (bundle.readUInt32LE(offsets + 28) & (1 << 14)) !== 0;
+  if (size > BigInt(offsets - 8) || !hasCompiledProgram) return false;
+  const byteCount = Number(size);
+  const start = offsets - byteCount;
+  const tableOffset = bundle.readUInt32LE(offsets + 8);
+  const tableLength = bundle.readUInt32LE(offsets + 12);
+  const entryId = bundle.readUInt32LE(offsets + 16);
+  const moduleSize = 52;
+  if (bundle.readBigUInt64LE(start - 8) !== size + BigInt(footerSize + trailer.length) ||
+      tableOffset + tableLength > byteCount || tableLength % moduleSize !== 0 ||
+      entryId >= tableLength / moduleSize) return false;
+
+  // A compiled program may still ship source. Check the entry's contents and
+  // source-map lengths before treating a failed source scan as expected.
+  const entry = start + tableOffset + entryId * moduleSize;
+  return bundle.readUInt32LE(entry + 12) === 0 && bundle.readUInt32LE(entry + 20) === 0;
+}
+
 // Modules are data, not imported JavaScript. Resolve dependencies by their exact
 // exported names, rejecting ambiguous modules rather than guessing bundle paths.
 function modulesFromBundle(bundle) {
@@ -44,7 +72,12 @@ function modulesFromBundle(bundle) {
     }));
     modules.push({ source, exports, hash: hash(source) });
   }
-  if (!modules.length) throw new Error("No embedded JavaScript modules with exports found in official bundle");
+  if (!modules.length) {
+    if (hasSourceLessEntryPoint(bundle)) {
+      throw new SourceLessBundleError("The official Bun executable has no JavaScript source or source map for its entry point");
+    }
+    throw new Error("No embedded JavaScript modules with exports found in official bundle");
+  }
   return modules;
 }
 

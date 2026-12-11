@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { extractOfficialSkills } from "../tools/claude-skill-sync/bundle.mjs";
+import { extractOfficialSkills, SourceLessBundleError } from "../tools/claude-skill-sync/bundle.mjs";
 import { fetchOfficialSnapshot, OFFICIAL_PACKAGE } from "../tools/claude-skill-sync/official.mjs";
 
 const fixture = fs.readFileSync(new URL("./fixtures/claude-skill-bundle.txt", import.meta.url), "utf8")
@@ -120,6 +120,31 @@ test("unknown selected code, missing commands and ambiguous imports fail closed"
 
 test("unsupported old package layout produces an explicit extraction error", () => {
   assert.throws(() => extract("old monolithic binary layout"), /No embedded JavaScript modules/);
+});
+
+test("a Bun compiled program with no entry-point source produces a distinct error", () => {
+  const module = Buffer.alloc(52);
+  const offsets = Buffer.alloc(32);
+  const trailer = Buffer.from("\n---- Bun! ----\n");
+  const length = Buffer.alloc(8);
+  offsets.writeBigUInt64LE(BigInt(module.length));
+  offsets.writeUInt32LE(module.length, 12);
+  offsets.writeUInt32LE(1 << 14, 28);
+  length.writeBigUInt64LE(BigInt(module.length + offsets.length + trailer.length));
+  const extractProgram = () => extractOfficialSkills(Buffer.concat([length, module, offsets, trailer]));
+  const unknown = (error) => error.constructor === Error && /No embedded JavaScript modules/.test(error.message);
+
+  assert.throws(extractProgram, SourceLessBundleError);
+  for (const offset of [12, 20]) {
+    module.writeUInt32LE(4, offset);
+    assert.throws(extractProgram, unknown);
+    module.writeUInt32LE(0, offset);
+  }
+  offsets.writeUInt32LE(1, 16);
+  assert.throws(extractProgram, unknown);
+  offsets.writeUInt32LE(0, 16);
+  offsets.writeUInt32LE(0, 28);
+  assert.throws(extractProgram, unknown);
 });
 
 test("official download validates version and integrity and records provenance", async () => {
