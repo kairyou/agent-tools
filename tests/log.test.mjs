@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -17,8 +17,9 @@ function makeHome(config) {
   return home;
 }
 
-function fireEvent(home, event) {
-  const result = spawnSync(process.execPath, [HOOK], {
+function fireEvent(home, event, preload) {
+  const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, HOOK] : [HOOK];
+  const result = spawnSync(process.execPath, args, {
     cwd: ROOT,
     env: { ...process.env, AGENT_TOOLS_HOME: home },
     input: JSON.stringify(event),
@@ -118,12 +119,71 @@ test("a trivial follow-up prompt does not overwrite the previous turn's result",
   writeFileSync(join(home, "config.jsonc"), `${JSON.stringify({ log: { output } }, null, 2)}\n`);
 
   fireTurn(home);
+  const past = new Date("2020-01-01T00:00:00Z");
+  utimesSync(output, past, past);
+  const previousMtime = statSync(output).mtimeMs;
   fireEvent(home, { hook_event_name: "UserPromptSubmit", session_id: "session-1", cwd: ROOT, prompt: "你好" });
   fireEvent(home, { hook_event_name: "Stop", session_id: "session-1", cwd: ROOT, last_assistant_message: "你好!" });
 
   const text = readFileSync(output, "utf8");
   assert.ok(text.includes("已完成导入模块重构"), text);
   assert.equal(text.includes("你好"), false, "the greeting must not replace the real outcome");
+  assert.equal(statSync(output).mtimeMs, previousMtime, "unchanged content should not rewrite the file");
+});
+
+test("an interrupted report write cleans its staging files and keeps the previous log", () => {
+  const home = makeHome({});
+  const cache = join(home, "cache", "log");
+  const outputDir = join(home, "reports");
+  const output = join(outputDir, "work-log.md");
+  writeFileSync(join(home, "config.jsonc"), JSON.stringify({ log: { output } }));
+  fireTurn(home);
+  const previous = readFileSync(output, "utf8");
+  const stale = join(cache, ".log-write-00000000-0000-0000-0000-000000000000.tmp");
+  writeFileSync(stale, "interrupted write");
+  const past = new Date("2020-01-01T00:00:00Z");
+  utimesSync(stale, past, past);
+
+  const next = { session_id: "next", cwd: ROOT };
+  fireEvent(home, { ...next, hook_event_name: "UserPromptSubmit", prompt: SUBSTANTIVE_PROMPT });
+  const stop = {
+    ...next,
+    hook_event_name: "Stop",
+    last_assistant_message: "The second completed turn must survive a failed report write.",
+  };
+  const crossVolume = `
+    import fs from "node:fs/promises";
+    import { dirname } from "node:path";
+    const output = ${JSON.stringify(output)};
+    const rename = fs.rename;
+    fs.rename = async (source, target) => {
+      if (target === output && dirname(source) !== dirname(target)) {
+        throw Object.assign(new Error("simulated cross-volume rename"), { code: "EXDEV" });
+      }
+      await rename(source, target);
+    };
+  `;
+  const partialWrite = `
+    const open = fs.open;
+    fs.open = async (file, ...args) => {
+      const handle = await open(file, ...args);
+      if (dirname(file) === dirname(output)) {
+        handle.writeFile = async () => {
+          await handle.write("partial report");
+          throw Object.assign(new Error("simulated write failure"), { code: "ENOSPC" });
+        };
+      }
+      return handle;
+    };
+  `;
+  const failed = fireEvent(home, stop, crossVolume + partialWrite);
+  assert.match(failed.stderr, /simulated write failure/);
+  assert.equal(readFileSync(output, "utf8"), previous);
+  assert.deepEqual(readdirSync(outputDir), ["work-log.md"]);
+  assert.equal(readdirSync(cache).some((name) => name.endsWith(".tmp")), false);
+  assert.equal(fireEvent(home, { ...next, hook_event_name: "UserPromptSubmit", prompt: "hi" }, crossVolume).stderr, "");
+  assert.match(readFileSync(output, "utf8"), /The second completed turn/);
+  assert.deepEqual(readdirSync(outputDir), ["work-log.md"]);
 });
 
 test("scopes inheriting the same output merge into one file", () => {

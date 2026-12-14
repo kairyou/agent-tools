@@ -19,6 +19,7 @@
 // than corrupting the day.
 
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -28,6 +29,9 @@ const MAX_SNAPSHOT_BYTES = 512 * 1024;
 const MIN_RESULT_SUMMARY_LENGTH = 24;
 const DAILY_ITEM_TARGET_CHARS = 160;
 const DAILY_ITEM_HARD_MAX_CHARS = 320;
+// Give interrupted writes time to age out without racing a writer across midnight.
+const STALE_WRITE_MS = 24 * 60 * 60 * 1_000;
+const STAGED_WRITE_PATTERN = /^\.log-write-[a-f\d-]{36}\.tmp$/;
 
 const INSTALL_ROOT = process.env.AGENT_TOOLS_HOME || path.join(os.homedir(), ".agent-tools");
 const CACHE_ROOT = path.join(INSTALL_ROOT, "cache", "log");
@@ -314,9 +318,15 @@ async function cleanupCache(day) {
     entries.map(async (entry) => {
       const isState = entry.isFile() && /^\d{4}-\d{2}-\d{2}\.(state\.json|lock)$/.test(entry.name);
       const isSnapshots = entry.isDirectory() && /^\d{4}-\d{2}-\d{2}\.snapshots$/.test(entry.name);
-      if ((!isState && !isSnapshots) || entry.name.startsWith(day)) return;
+      const isStagedWrite = entry.isFile() && STAGED_WRITE_PATTERN.test(entry.name);
+      const file = path.join(CACHE_ROOT, entry.name);
       try {
-        await fs.rm(path.join(CACHE_ROOT, entry.name), { recursive: true, force: true });
+        if (isStagedWrite) {
+          const { mtimeMs } = await fs.stat(file);
+          if (Date.now() - mtimeMs > STALE_WRITE_MS) await fs.unlink(file);
+        } else if ((isState || isSnapshots) && !entry.name.startsWith(day)) {
+          await fs.rm(file, { recursive: true, force: true });
+        }
       } catch {
         // Cache cleanup must never block logging.
       }
@@ -549,8 +559,8 @@ async function updateDailyFile(outputFile, day, items) {
   let raw = "";
   try {
     raw = await fs.readFile(outputFile, "utf8");
-  } catch {
-    // First write creates the file.
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
   }
   // Windows editors and PowerShell write a BOM; strip it for parsing and put
   // it back on write so the file keeps the encoding its author chose.
@@ -570,6 +580,8 @@ async function updateDailyFile(outputFile, day, items) {
 
   let nextLines;
   if (startIndex !== -1 && endIndex > startIndex) {
+    if (endIndex - startIndex + 1 === block.length &&
+        block.every((line, index) => line === fileLines[startIndex + index])) return;
     nextLines = [...fileLines.slice(0, startIndex), ...block, ...fileLines.slice(endIndex + 1)];
   } else {
     // Also covers an unpaired marker: never guess its range, just add an
@@ -983,22 +995,38 @@ function getShellCommand(input) {
 
 // ---- Small helpers. ----
 
-// Windows fails the rename with EPERM when another process holds the target
-// open, so a lost race retries briefly instead of dropping the write.
 async function writeFileAtomic(file, text) {
-  const temp = `${file}.${process.pid}.tmp`;
-  await fs.writeFile(temp, text, "utf8");
-  for (let attempt = 0; ; attempt += 1) {
+  try {
+    await replaceFileFrom(CACHE_ROOT, file, text);
+  } catch (error) {
+    if (error?.code !== "EXDEV") throw error;
+    // An atomic rename must stay on the destination filesystem.
+    await replaceFileFrom(path.dirname(file), file, text);
+  }
+}
+
+async function replaceFileFrom(directory, file, text) {
+  const temp = path.join(directory, `.log-write-${randomUUID()}.tmp`);
+  const handle = await fs.open(temp, "wx");
+  try {
     try {
-      await fs.rename(temp, file);
-      return;
-    } catch (error) {
-      if (attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes(error?.code)) {
-        await fs.unlink(temp).catch(() => {});
-        throw error;
-      }
-      await sleep(20 * (attempt + 1));
+      await handle.writeFile(text, "utf8");
+    } finally {
+      await handle.close();
     }
+    // Windows handles can briefly prevent replacing the destination.
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await fs.rename(temp, file);
+        return;
+      } catch (error) {
+        if (attempt >= 5 || !["EPERM", "EACCES", "EBUSY"].includes(error?.code)) throw error;
+        await sleep(20 * (attempt + 1));
+      }
+    }
+  } catch (error) {
+    await fs.unlink(temp).catch(() => {});
+    throw error;
   }
 }
 
