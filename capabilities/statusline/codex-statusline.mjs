@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { CallToolRequestSchema, ErrorCode, ListResourcesRequestSchema, ListToolsRequestSchema, McpError, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { agentConfig, REFRESH_INTERVAL_MS } from "../usage/lib/config.mjs";
 import { usageContext } from "../usage/lib/context.mjs";
+import { quotaPercentageDisplay } from "../usage/lib/quota-percentage.mjs";
 import { codexTranscriptUsage, codexTranscriptPath } from "../usage/lib/output-speed.mjs";
 import { cachedUsage, queryCachedProviderUsage } from "../usage/lib/query.mjs";
 import { isOfficialBaseUrl } from "../usage/lib/urls.mjs";
@@ -107,7 +108,10 @@ async function panelQuota(file, threadId, refresh, rateLimits) {
   const context = await usageContext("codex", { providerId });
   const official = context.baseUrl ? isOfficialBaseUrl(context.baseUrl) :
     providerId === "openai" || context.provider?.requires_openai_auth === true;
-  if (official) return codexSubscriptionQuota(rateLimits);
+  if (official) {
+    const { quotaDisplay } = await agentConfig();
+    return codexSubscriptionQuota(rateLimits, quotaPercentageDisplay(quotaDisplay));
+  }
   if (refresh === undefined) {
     if (!context.key || isOfficialBaseUrl(context.baseUrl)) return "";
     return (await cachedUsage(context))?.text || "";
@@ -135,7 +139,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
   let text = "";
   if (state?.thread) {
     const [fields, quota, speed] = await Promise.all([
-      nativeFields(state),
+      agentConfig().then((config) => nativeFields(state, quotaPercentageDisplay(config.quotaDisplay))),
       gatewayUsage(state.thread.model?.provider).catch(() => ""),
       outputSpeed(state.thread.id).catch(() => ""),
     ]);

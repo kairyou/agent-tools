@@ -96,6 +96,7 @@ const TARGETS = {
       "copilot-statusline": path.join(ROOT, "capabilities", "usage", "copilot-statusline.mjs"),
       "qwen-statusline": path.join(ROOT, "capabilities", "usage", "qwen-statusline.mjs"),
       "grok-statusline": path.join(ROOT, "capabilities", "usage", "grok-statusline.mjs"),
+      "agy-statusline": path.join(ROOT, "capabilities", "usage", "agy-statusline.mjs"),
       "opencode/cli": path.join(ROOT, "capabilities", "usage", "opencode-plugin.mjs"),
       "opencode-tui": path.join(ROOT, "capabilities", "usage", "opencode-tui.mjs"),
       "pi-extension": path.join(ROOT, "capabilities", "usage", "pi-extension.mjs"),

@@ -13,6 +13,8 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
   const workspace = join(home, "workspace");
   mkdirSync(workspace);
   const requests = [];
+  const subscription = { daily_usage_usd: 21, daily_limit_usd: 180, weekly_usage_usd: 34, weekly_limit_usd: 500 };
+  const subscriptionLine = "D $21.0/$180 | W $34.0/$500";
   let releaseGateway;
   const blocked = new Promise((resolve) => { releaseGateway = resolve; });
   const gateway = createServer(async (req, res) => {
@@ -21,7 +23,7 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
     if (!match || req.headers.authorization !== `Bearer key-${match[1]}`) return res.writeHead(404).end();
     await blocked;
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ balance: match[1] === "a" ? 21 : 42 }));
+    res.end(JSON.stringify(match[1] === "a" ? { subscription } : { balance: 42 }));
   });
   await new Promise((resolve) => gateway.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
@@ -41,8 +43,11 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
   });
   const qwenModels = ids.map((id) => ({ id, name: `Model ${id}`, baseUrl: baseUrl(id), envKey: `KEY_${id}` }));
   write("settings.json", { modelProviders: { openai: qwenModels } });
+  mkdirSync(join(home, ".gemini", "config"), { recursive: true });
+  write(".gemini/config/config.json", { gateway: { enabled: true, url: baseUrl("a"), apiKey: "key-a" } });
   const env = {
     ...process.env, AGENT_TOOLS_HOME: home, COPILOT_HOME: home, QWEN_HOME: home,
+    HOME: home, USERPROFILE: home, AGY_LLM_GATEWAY_URL: "", AGY_LLM_GATEWAY_API_KEY: "",
     COPILOT_PROVIDER_BASE_URL: "", COPILOT_PROVIDERS_CONFIG: "", QWEN_RUNTIME_DIR: "", KEY_a: "key-a", KEY_b: "key-b",
   };
 
@@ -66,12 +71,13 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
       render("copilot", { id: "a/same-model" }),
       render("qwen", { display_name: "Model b" }),
     ]);
-    if (a === "balance $21.0" && b === "balance $42.0") break;
+    if (a === subscriptionLine && b === "balance $42.0") break;
     if (attempt === 29) assert.fail(`Expected cached balances, got ${a} and ${b}`);
     await delay(30);
   }
   assert.equal(await render("copilot", { id: "b/same-model" }), "balance $42.0");
-  assert.equal(await render("qwen", { display_name: "Model a" }), "balance $21.0");
+  assert.equal(await render("qwen", { display_name: "Model a" }), subscriptionLine);
+  assert.equal(await render("agy", { display_name: "Model a" }), subscriptionLine);
   assert.equal(await render("copilot", { id: "same-model" }), "");
 
   write("settings.json", { modelProviders: { openai: qwenModels, anthropic: [{ ...qwenModels[1], name: "Model a" }] } });
@@ -112,6 +118,98 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
   assert.equal(await render("copilot", { id: "native" }, { transcript_path: copilotTranscript }), "");
   assert.equal(await render("qwen", { display_name: "Native" }, { session_id: sessionId }), "");
   write("config.jsonc", { providerUsage: { preset: "sub2api", outputSpeed: true } });
-  assert.equal(await render("copilot", { id: "a/same-model" }, { transcript_path: copilotTranscript }), "balance $21.0 | 80.0 tok/s");
+  assert.equal(await render("copilot", { id: "a/same-model" }, { transcript_path: copilotTranscript }), `${subscriptionLine} | 80.0 tok/s`);
   assert.equal(await render("qwen", { display_name: "Native" }, { session_id: sessionId }), "50.0 tok/s");
+});
+
+test("Antigravity CLI footer displays native quotas and reads the active gateway from settings", { timeout: 15_000 }, async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "agent-tools-agy-footer-"));
+  const settingsDir = join(home, ".gemini", "antigravity-cli");
+  const configDir = join(home, ".gemini", "config");
+  mkdirSync(settingsDir, { recursive: true });
+  mkdirSync(configDir, { recursive: true });
+  const requests = [];
+  const gateway = createServer((req, res) => {
+    requests.push([req.url, req.headers.authorization]);
+    const key = req.headers.authorization;
+    if (!req.url.endsWith("/usage?days=30") || !["Bearer native-key", "Bearer relay-key"].includes(key)) {
+      return res.writeHead(404).end();
+    }
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ balance: key === "Bearer native-key" ? 11 : 7 }));
+  });
+  await new Promise((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    gateway.closeAllConnections();
+    await new Promise((resolve) => gateway.close(resolve));
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  writeFileSync(join(home, "config.jsonc"), JSON.stringify({ providerUsage: { preset: "sub2api" } }));
+  const writeSettings = (value) => writeFileSync(join(settingsDir, "settings.json"), JSON.stringify(value));
+  const writeGateway = (value) => writeFileSync(join(configDir, "config.json"), JSON.stringify({ gateway: value }));
+  const baseUrl = `http://127.0.0.1:${gateway.address().port}`;
+  const env = {
+    ...process.env, AGENT_TOOLS_HOME: home, HOME: home, USERPROFILE: home,
+    AGY_LLM_GATEWAY_URL: "", AGY_LLM_GATEWAY_API_KEY: "",
+    GOOGLE_GEMINI_BASE_URL: "", GEMINI_API_KEY: "",
+  };
+  const script = fileURLToPath(new URL("../dist/usage/agy-statusline.mjs", import.meta.url));
+  const render = (display_name, quota) => new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [script], { env, timeout: 2_500 }, (error, stdout, stderr) => {
+      if (error) reject(error);
+      else if (stderr) reject(new Error(stderr));
+      else resolve(stdout);
+    });
+    child.stdin.end(JSON.stringify({ model: { id: display_name, display_name }, quota, workspace: { current_dir: home } }));
+  });
+
+  writeSettings({});
+  assert.equal(await render("Gemini 4 Argon"), "");
+  const weeklyReset = new Date(Date.now() + ((4 * 24 + 19) * 3600 + 30) * 1000).toISOString();
+  const fiveReset = "\u27f3\u20091h30m";
+  const weekReset = "\u27f3\u20094d19h";
+  const quota = {
+    "gemini-5h": { remaining_fraction: 0.9989, reset_in_seconds: 90 * 60 },
+    "gemini-weekly": { remaining_fraction: 0.6764, reset_time: weeklyReset, reset_in_seconds: 60 },
+    "3p-5h": { remaining_fraction: 0 },
+    "3p-weekly": { remaining_fraction: 0.5 },
+    "gemini-argon-wtu-weekly": { remaining_fraction: 0.8, reset_time: "2020-01-01T00:00:00Z", reset_in_seconds: 60 },
+  };
+  assert.equal(await render("Gemini 4 Argon", quota),
+    `Gemini 5h 0.1% ${fiveReset} / 7d 32.4% ${weekReset} | Claude/GPT 5h 100% / 7d 50% | Argon 7d 20%`);
+  writeFileSync(join(home, "config.jsonc"), JSON.stringify({ providerUsage: { preset: "sub2api", quotaDisplay: "left" } }));
+  const official = `Gemini 5h 99.9% ${fiveReset} / 7d 67.6% left ${weekReset} | Claude/GPT 5h 0% / 7d 50% left | Argon 7d 80% left`;
+  assert.equal(await render("Gemini 4 Argon", quota), official);
+  assert.equal(await render("Gemini 4 Argon", {
+    "3p-5h": { remaining_fraction: -1 },
+    "gemini-weekly": { remaining_fraction: 1 },
+  }), "Gemini 7d 100% left");
+  await delay(200);
+  assert.deepEqual(requests, []);
+
+  async function expectBalance(model, balance) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const result = await render(model);
+      if (result === balance) return;
+      if (attempt === 29) assert.fail(`Expected ${balance}, got ${result}`);
+      await delay(30);
+    }
+  }
+
+  writeGateway({ enabled: true, url: baseUrl, apiKey: "native-key", wireProtocol: "openai" });
+  assert.equal(await render("Gemini 4 Argon", quota), official);
+  await expectBalance("GPT", "balance $11.0");
+  assert.ok(requests.every(([, auth]) => auth === "Bearer native-key"));
+  writeGateway({ enabled: false, url: baseUrl, apiKey: "native-key" });
+  assert.equal(await render("Gemini 4 Argon"), "");
+
+  env.GOOGLE_GEMINI_BASE_URL = baseUrl;
+  env.GEMINI_API_KEY = "relay-key";
+  writeSettings({
+    modelProvider: "gemini",
+    customModelsConfig: { customModels: { other: { modelName: "gemini-api://other.example/models/x", label: "Other" } } },
+  });
+  await expectBalance("Other", "balance $7.0");
+  assert.ok(requests.some(([, auth]) => auth === "Bearer relay-key"));
 });

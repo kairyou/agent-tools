@@ -11,11 +11,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { usageAccountCacheKey } from "../capabilities/usage/lib/cache-policy.mjs";
 
-test("Codex status line and desktop panel show usage for the displayed thread", { timeout: 10_000 }, async (t) => {
+for (const display of ["used", "left"]) test(`Codex status line and desktop panel show ${display} quotas and gateway usage`, { timeout: 10_000 }, async (t) => {
   const home = mkdtempSync(join(tmpdir(), "agent-tools-codex-footer-"));
   const sessions = join(home, "sessions");
   mkdirSync(sessions);
-  writeFileSync(join(home, "config.jsonc"), '{"providerUsage":{"preset":"sub2api","outputSpeed":true}}\n');
+  writeFileSync(join(home, "config.jsonc"), JSON.stringify({ providerUsage: {
+    preset: "sub2api", outputSpeed: true, quotaDisplay: display === "left" ? "left" : undefined,
+  } }));
+  const limits = display === "left" ? { five: "80% left", week: "65% left", updatedFive: "73% left" } :
+    { five: "20%", week: "35%", updatedFive: "27%" };
 
   let releaseGateway;
   let balanceB = 42;
@@ -80,8 +84,10 @@ test("Codex status line and desktop panel show usage for the displayed thread", 
   const official = stateFor("c", 48, "openai");
   const oauthAlias = stateFor("d", 56, "custom");
   const now = Math.floor(Date.now() / 1000);
-  const fiveHour = { window_minutes: 300, used_percent: 20, resets_at: now + 3600 };
-  const week = { window_minutes: 10080, used_percent: 35, resets_at: now + 86400 };
+  const fiveHour = { window_minutes: 300, used_percent: 20, resets_at: now + 90 * 60 + 30 };
+  const week = { window_minutes: 10080, used_percent: 35, resets_at: now + (4 * 24 + 19) * 3600 + 30 };
+  const fiveReset = "\u27f3\u20091h30m";
+  const weekReset = "\u27f3\u20094d19h";
   const recordLimits = (state, primary, secondary) => appendFileSync(
     join(sessions, `rollout-fixture-${state.thread.id}.jsonl`),
     `\n${JSON.stringify({
@@ -115,10 +121,10 @@ test("Codex status line and desktop panel show usage for the displayed thread", 
     name: panelTool.name, arguments: args, _meta: { threadId },
   })).structuredContent;
   assert.deepEqual(await panelUsage(undefined, { threadId: b.thread.id }), { quota: "", speed: "" });
-  assert.deepEqual(await panelUsage(official.thread.id), { quota: "5h 80% left | 7d 65% left", speed: "24.0 tok/s" });
-  assert.deepEqual(await panelUsage(oauthAlias.thread.id, { refresh: true }), { quota: "7d 65% left", speed: "28.0 tok/s" });
+  assert.deepEqual(await panelUsage(official.thread.id), { quota: `5h ${limits.five} ${fiveReset} | 7d ${limits.week} ${weekReset}`, speed: "24.0 tok/s" });
+  assert.deepEqual(await panelUsage(oauthAlias.thread.id, { refresh: true }), { quota: `7d ${limits.week} ${weekReset}`, speed: "28.0 tok/s" });
   recordLimits(official, { ...fiveHour, used_percent: 27 }, null);
-  assert.deepEqual(await panelUsage(official.thread.id), { quota: "5h 73% left", speed: "24.0 tok/s" });
+  assert.deepEqual(await panelUsage(official.thread.id), { quota: `5h ${limits.updatedFive} ${fiveReset}`, speed: "24.0 tok/s" });
   assert.deepEqual(await panelUsage(a.thread.id), { quota: "", speed: "16.0 tok/s" });
   assert.deepEqual(await panelUsage(b.thread.id), { quota: "balance $41.0", speed: "20.0 tok/s" });
   const openingRefresh = panelUsage(b.thread.id, { refresh: false });
@@ -130,6 +136,10 @@ test("Codex status line and desktop panel show usage for the displayed thread", 
     return JSON.parse(contents[0].text);
   };
   assert.equal(await read(a), "Model a | branch-a | Context 70% left | 16.0 tok/s");
+  assert.equal(await read({
+    ...official,
+    account: { rate_limits: [{ limit_id: "codex", primary_limit: week, secondary_limit: fiveHour }] },
+  }), `Model c | branch-c | Context 70% left | 5h ${limits.five} ${fiveReset} | 7d ${limits.week} ${weekReset} | 24.0 tok/s`);
   assert.equal(await read(b), "Model b | branch-b | Context 70% left | balance $41.0 | 20.0 tok/s");
   assert.equal(await read({
     ...b,
@@ -138,7 +148,7 @@ test("Codex status line and desktop panel show usage for the displayed thread", 
       primary_limit: { window_minutes: 10080, used_percent: 35 },
       secondary_limit: { window_minutes: 300, used_percent: 20 },
     }] },
-  }), "Model b | branch-b | Context 70% left | 5h 80% left | weekly 65% left | balance $41.0 | 20.0 tok/s");
+  }), `Model b | branch-b | Context 70% left | 5h ${limits.five} | 7d ${limits.week} | balance $41.0 | 20.0 tok/s`);
   assert.equal(await read({
     ...b,
     config: { statusline_items: [

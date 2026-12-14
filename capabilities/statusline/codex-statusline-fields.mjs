@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { basename, isAbsolute } from "node:path";
 import { promisify } from "node:util";
+import { compactDurationUntil } from "../usage/lib/format.mjs";
+import { quotaPercentage, quotaPercentageSuffix } from "../usage/lib/quota-percentage.mjs";
 
 const runGit = promisify(execFile);
 // Keep branch lookup within Codex's one-second resource read deadline.
@@ -19,18 +21,21 @@ async function gitBranch(cwd) {
   }
 }
 
-function limitText(windows, position, minutes, label) {
+function limitText(windows, position, minutes, label, display, now) {
   const fallback = windows[position];
   const window = windows.find((item) => item?.window_minutes === minutes) ??
     (fallback?.window_minutes == null ? fallback : undefined);
   if (!Number.isFinite(window?.used_percent)) return "";
-  return `${label} ${Math.round(Math.min(100, Math.max(0, 100 - window.used_percent)))}% left`;
+  const percent = quotaPercentage(window.used_percent, display);
+  const reset = compactDurationUntil(window.resets_at, now);
+  return `${label} ${percent}${quotaPercentageSuffix(display)}${reset ? ` ⟳\u2009${reset}` : ""}`;
 }
 
-export function codexSubscriptionQuota(limits, now = Date.now()) {
+export function codexSubscriptionQuota(limits, display, now = Date.now()) {
   const windows = [limits?.primary, limits?.secondary].filter((window) =>
     Number.isFinite(window?.window_minutes) && Number.isFinite(window?.resets_at) && window.resets_at * 1000 > now);
-  return [limitText(windows, 0, 300, "5h"), limitText(windows, 1, 10080, "7d")].filter(Boolean).join(" | ");
+  return [limitText(windows, 0, 300, "5h", display, now), limitText(windows, 1, 10080, "7d", display, now)]
+    .filter(Boolean).join(" | ");
 }
 
 function compactAmount(value, label) {
@@ -74,8 +79,8 @@ const fields = {
   "total-output-tokens": ({ usage }) => compactAmount(usage?.total?.output_tokens, "out"),
   "thread-credits": ({ usage }) => compactAmount(usage?.cost?.total_credits, "credits"),
   "estimated-thread-cost": ({ usage }) => estimatedCost(usage?.cost?.total_cost_usd),
-  "five-hour-limit": ({ windows }) => limitText(windows, 0, 5 * 60, "5h"),
-  "weekly-limit": ({ windows }) => limitText(windows, 1, 7 * 24 * 60, "weekly"),
+  "five-hour-limit": ({ windows, display, now }) => limitText(windows, 0, 5 * 60, "5h", display, now),
+  "weekly-limit": ({ windows, display, now }) => limitText(windows, 1, 7 * 24 * 60, "7d", display, now),
   "thread-name": ({ thread }) => thread.name,
   "thread-title": ({ thread }) => thread.name || thread.id,
   "thread-id": ({ thread }) => thread.id,
@@ -92,13 +97,13 @@ export function supportsCodexStatuslineField(name) {
   return typeof name === "string" && Object.hasOwn(fields, name);
 }
 
-export async function nativeFields(state) {
+export async function nativeFields(state, display) {
   const { account, app, config, thread } = state;
   const { model, workspace, usage } = thread;
   const limits = account?.rate_limits?.find((item) => item.limit_id === "codex");
   const selected = config?.statusline_items ?? ["model-with-reasoning", "context-remaining"];
   const view = {
-    account, app, config, thread, model, usage,
+    account, app, config, thread, model, usage, display, now: Date.now(),
     cwd: workspace?.cwd,
     used: usage?.context?.used_percentage,
     windows: [limits?.primary_limit, limits?.secondary_limit],

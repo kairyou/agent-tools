@@ -115,6 +115,50 @@ for (const [agent, settingsKey] of [["copilot", "COPILOT_HOME"], ["qwen", "QWEN_
   });
 }
 
+test("agy usage stacks a footer, replaces a deleted one, and keeps a user command", (t) => {
+  const home = mkdtempSync(join(tmpdir(), "agent-tools-agy-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const runtime = join(home, "runtime with spaces");
+  const dir = join(home, ".gemini", "antigravity-cli");
+  mkdirSync(dir, { recursive: true });
+  const settings = join(dir, "settings.json");
+  const env = { AGENT_TOOLS_HOME: runtime, HOME: home, USERPROFILE: home };
+  const args = ["usage", "-a", "agy"];
+  const read = () => readFileSync(settings, "utf8");
+  writeFileSync(settings, JSON.stringify({ statusLine: { type: "", command: "", enabled: true }, model: "m" }, null, 2) + "\n");
+
+  runInstall(args, env);
+  const installed = read();
+  const { statusLine, model } = parseJsonc(installed);
+  assert.equal(model, "m");
+  assert.equal(statusLine.type, "command");
+  assert.equal(statusLine.stack_with_default, true);
+  assert.equal(statusLine.refreshInterval, undefined);
+  const script = join(runtime, "dist", "usage", "agy-statusline.mjs");
+  assert.ok(existsSync(script));
+  if (process.platform === "win32") {
+    const [node, ...args] = statusLine.command.split(/\s+/);
+    assert.equal(node, "node");
+    assert.equal(args.at(-1), pathToFileURL(script).href);
+    const result = spawnSync(process.execPath, args, {
+      env: { ...process.env, ...env }, input: "{}", encoding: "utf8", timeout: 2_500,
+    });
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+  } else {
+    assert.ok(statusLine.command.endsWith('/dist/usage/agy-statusline.mjs"'));
+  }
+  runInstall(args, env);
+  assert.equal(read(), installed);
+  runInstall([...args, "--uninstall"], env);
+  assert.deepEqual(parseJsonc(read()), { model: "m" });
+
+  const customized = JSON.stringify({ statusLine: { command: "user-command" } }, null, 2) + "\n";
+  writeFileSync(settings, customized);
+  runInstall(args, env);
+  runInstall([...args, "--uninstall"], env);
+  assert.equal(read(), customized);
+});
+
 test("Grok usage preserves TOML comments and an existing user status line", (t) => {
   const home = mkdtempSync(join(tmpdir(), "agent-tools-grok-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));

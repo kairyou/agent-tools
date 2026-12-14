@@ -17,7 +17,9 @@ function refreshInBackground(context) {
   child.unref();
 }
 
-async function gatewayUsage(data, resolveContext) {
+async function statuslineQuota(data, resolveContext, readNativeQuota) {
+  const native = await readNativeQuota?.(data);
+  if (native) return native;
   const context = await resolveContext(data);
   if (!context?.key || !/^https?:\/\//i.test(context.baseUrl) || isOfficialBaseUrl(context.baseUrl)) return "";
   const snapshot = await cachedUsage(context);
@@ -27,7 +29,7 @@ async function gatewayUsage(data, resolveContext) {
   return snapshot?.text || "";
 }
 
-export async function runUsageStatusline(agent, resolveContext, readSpeed) {
+export async function runUsageStatusline(agent, resolveContext, readSpeed, readNativeQuota) {
   try {
     let raw = "";
     for await (const chunk of process.stdin) raw += chunk;
@@ -39,7 +41,7 @@ export async function runUsageStatusline(agent, resolveContext, readSpeed) {
     }
 
     const [quota, speed] = await Promise.all([
-      gatewayUsage(data, resolveContext).catch(() => ""),
+      statuslineQuota(data, resolveContext, readNativeQuota).catch(() => ""),
       agentConfig().then((config) => config.outputSpeed === true ? readSpeed(data) : "").catch(() => ""),
     ]);
     process.stdout.write(withOutputSpeed(quota, speed));

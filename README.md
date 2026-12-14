@@ -90,7 +90,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | Feature | Install | Agent (`-a`) |
 | --- | :---: | --- |
 | Claude Code CLI status line | `statusline` | `claude` |
-| Gateway usage | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok` |
+| Gateway usage | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok`, `agy` (Antigravity CLI) |
 | Cross-model image understanding | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 | Session work logs | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 
@@ -110,7 +110,7 @@ CLI setup writes `statusLine` to `~/.claude/settings.json`.
 
 ```text
 # Claude subscription:
-⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | w 41% ⟳ 3d1h
+⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | 7d 41% ⟳ 3d1h
 
 # API relay:
 ⎇ main | Opus 4.8 | balance $362 | today $61.7 | 30d $566
@@ -120,6 +120,7 @@ CLI setup writes `statusLine` to `~/.claude/settings.json`.
 
 In `~/.agent-tools/config.jsonc`, use `statusline.fields` to order CLI fields and
 `statusline.showProviderUsage: false` to hide gateway usage.
+Set `statusline.symbols.week` to `"7d"` if your config still uses `"w"`.
 
 For estimated output speed (`tok/s`), add `"outputSpeed"` to `statusline.fields` (CLI)
 or set `providerUsage.outputSpeed` to `true` (Desktop).
@@ -145,6 +146,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **Copilot CLI** — adds gateway usage and optional `tok/s` alongside its built-in footer items.
 - **Qwen Code** — shows gateway usage for models with a unique display name in user settings. The footer can also show `tok/s`.
 - **Grok Build** — shows gateway usage and optional `tok/s` in the footer.
+- **Antigravity CLI** — shows gateway usage or Google account quota in the footer.
 
 Restart your agent after installing or updating. In Pi, you can use `/reload`.
 
@@ -157,6 +159,7 @@ Direct connections to OpenAI or Anthropic skip gateway queries. If a query retur
 ```jsonc
 {
   "providerUsage": {
+    "quotaDisplay": "used", // official account quota (used | left)
     // auto | sub2api | openai-compatible | one-api | one-hub |
     // done-hub | new-api | claude-code-hub | openrouter | commandcode | <custom-route-id>
     "preset": "auto", // auto-detect, or select one protocol listed above

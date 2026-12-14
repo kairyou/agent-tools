@@ -57,11 +57,11 @@ function timestampMs(value) {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function compactDurationUntil(value) {
+export function compactDurationUntil(value, now = Date.now()) {
   const resetMs = timestampMs(value);
   if (resetMs === undefined) return "";
 
-  const remainingMs = resetMs - Date.now();
+  const remainingMs = resetMs - now;
   if (remainingMs <= 0) return "";
 
   let seconds = Math.floor(remainingMs / 1000);
@@ -333,7 +333,7 @@ function formatQuotaLimitedLine(root) {
           : "";
       })
       .filter(Boolean);
-    if (rateParts.length > 0) parts.push(rateParts.join(", "));
+    parts.push(...rateParts);
   }
 
   return parts.join(" | ");

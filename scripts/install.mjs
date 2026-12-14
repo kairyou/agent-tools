@@ -32,6 +32,7 @@
 //   copilot  -> ~/.copilot/settings.json (usage footer)
 //   qwen     -> ~/.qwen/settings.json (usage footer)
 //   grok     -> ~/.grok/config.toml (usage footer)
+//   agy      -> ~/.gemini/antigravity-cli/settings.json (usage footer)
 // Runtime scripts are copied into ~/.agent-tools so this installer can be
 // run via npx from GitHub without requiring a persistent local clone.
 //
@@ -42,7 +43,7 @@
 //   agent-tools <capabilities> [options]
 //
 // Options:
-//   -a, --agent <names>       Target agents: claude | codex | opencode | pi | zcode | dsh | paseo | copilot | qwen | grok.
+//   -a, --agent <names>       Target agents: claude | codex | opencode | pi | zcode | dsh | paseo | copilot | qwen | grok | agy.
 //                             Default: claude.
 //   --settings <path>         Override the Claude settings.json (for testing).
 //   --codex-hooks <path>      Override the Codex hooks.json (for testing).
@@ -130,7 +131,7 @@ const ALL_CAPS = ["statusline", "usage", "vision", "log"];
 const CLAUDE_DESKTOP_RUNTIME = path.join("dist", "usage", "claude-desktop-usage.mjs");
 const CLAUDE_DESKTOP_PLUGIN = "agent-tools-desktop-usage";
 const CLAUDE_DESKTOP_PLUGIN_FILES = [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js"];
-const COMMAND_STATUSLINES = { copilot: ["statusLine"], qwen: ["ui", "statusLine"] };
+const COMMAND_STATUSLINES = { copilot: ["statusLine"], qwen: ["ui", "statusLine"], agy: ["statusLine"] };
 // These hosts run a new command each repaint. Give background quota refreshes
 // a chance to appear soon after startup without polling the gateway more often.
 const COMMAND_STATUSLINE_REFRESH_SECONDS = 5;
@@ -147,6 +148,7 @@ const AGENT_CAPS = {
   copilot: ["usage"],
   qwen: ["usage"],
   grok: ["usage"],
+  agy: ["usage"],
 };
 const ALL_AGENTS = Object.keys(AGENT_CAPS);
 const VISION_MCP_NAME = "agent-tools-vision";
@@ -1996,19 +1998,29 @@ function commandStatuslineScript(agent) {
 function runCommandStatusline(agent, opts) {
   const file = path.join(usageCliHome(agent), "settings.json");
   const segments = COMMAND_STATUSLINES[agent];
-  const command = nodeCmd(path.resolve(INSTALL_ROOT, commandStatuslineScript(agent)));
+  const script = path.resolve(INSTALL_ROOT, commandStatuslineScript(agent));
+  // Antigravity's Windows launcher passes quotes through as literal characters.
+  // A file URL keeps paths with spaces in one argument. Restore argv for the refresh child.
+  const entry = "const[,url]=process.argv;process.argv[1]=require('node:url').fileURLToPath(url);import(url)";
+  const command = agent === "agy" && process.platform === "win32" ?
+    `node --input-type=commonjs --eval=${entry} ${pathToFileURL(script).href}` : nodeCmd(script);
   const config = readJsonc(file);
   const current = segments.reduce((value, key) => value?.[key], config);
   const ownsStatusline = current?.type === "command" && current.command === command;
+  // `/statusline delete` in Antigravity leaves an object without a command.
+  const occupied = agent === "agy" ? Boolean(current?.command?.trim?.()) : current !== undefined;
   console.log(`${agent} usage: ${file}`);
-  if (opts.uninstall ? !ownsStatusline : current !== undefined) {
+  if (opts.uninstall ? !ownsStatusline : occupied) {
     if (!opts.uninstall && !ownsStatusline) console.log("  Kept existing status line.");
     return;
   }
 
   const original = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "{}\n";
   const formattingOptions = { insertSpaces: true, tabSize: 2, eol: original.includes("\r\n") ? "\r\n" : "\n" };
-  const desired = opts.uninstall ? undefined : { type: "command", command, refreshInterval: COMMAND_STATUSLINE_REFRESH_SECONDS };
+  // Antigravity has no refresh timer and can stack the command below its own quota and context row.
+  const desired = opts.uninstall ? undefined : agent === "agy" ?
+    { type: "command", command, stack_with_default: true } :
+    { type: "command", command, refreshInterval: COMMAND_STATUSLINE_REFRESH_SECONDS };
   const updated = applyEdits(original, modify(original, segments, desired, { formattingOptions }));
   writeText(file, updated, opts.dryRun);
   if (!opts.uninstall && !opts.dryRun) console.log("  Restart the CLI to see gateway usage in the footer.");
@@ -2055,6 +2067,7 @@ const AGENTS = {
   copilot: (opts) => runCommandStatusline("copilot", opts),
   qwen: (opts) => runCommandStatusline("qwen", opts),
   grok: runGrokUsage,
+  agy: (opts) => runCommandStatusline("agy", opts),
 };
 
 function main() {

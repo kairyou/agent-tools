@@ -2,6 +2,8 @@
 
 [网关用量](../../README.zh-CN.md#网关用量) 的高级指南: 为内置 preset 覆盖不到的中转(比如 cookie 认证的网关)编写自己的用量探测, 无需修改包内代码.
 
+Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启用的 Enterprise Gateway, 包括 CC Switch 写入的网关.
+
 ## 声明路由
 
 编写路由模块, 并在 `providerUsage.routes` 里声明(相对 `~/.agent-tools` 解析). 声明的路由优先探测; `"preset"` 填路由 id 可直接选中.
@@ -19,6 +21,8 @@
 ```
 
 ## 路由模块 API
+
+窗口限额用 `D $12/$180 | W $34/$500` (已用 / 上限), 钱包余额用 `balance $42`. 同一网关的用量文本在各 Agent 中共用.
 
 ```js
 // ~/.agent-tools/custom/my-gateway.mjs

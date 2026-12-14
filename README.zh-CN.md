@@ -89,7 +89,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | 功能 | 安装项 | Agent (`-a`) |
 | --- | :---: | --- |
 | Claude Code CLI 状态栏 | `statusline` | `claude` |
-| 网关用量 | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok` |
+| 网关用量 | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok`, `agy` (Antigravity CLI) |
 | 跨模型识图 | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 | 会话工作日志 | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
 
@@ -109,7 +109,7 @@ CLI 安装会写入 `~/.claude/settings.json` 的 `statusLine`.
 
 ```text
 # 官方订阅:
-⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | w 41% ⟳ 3d1h
+⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | 7d 41% ⟳ 3d1h
 
 # 中转 API:
 ⎇ main | Opus 4.8 | balance $362 | today $61.7 | 30d $566
@@ -119,6 +119,7 @@ CLI 安装会写入 `~/.claude/settings.json` 的 `statusLine`.
 
 在 `~/.agent-tools/config.jsonc` 中, CLI 用 `statusline.fields` 排列字段,
 用 `statusline.showProviderUsage: false` 隐藏网关用量.
+如果 `statusline.symbols.week` 仍为 `"w"`, 改成 `"7d"`.
 
 要显示估算输出速度 (`tok/s`), CLI 在 `statusline.fields` 中加 `"outputSpeed"`,
 Desktop 将 `providerUsage.outputSpeed` 设为 `true`.
@@ -143,6 +144,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **Copilot CLI** — 在原生底栏项旁显示网关用量, 可选显示 `tok/s`.
 - **Qwen Code** — 按用户设置中唯一的模型显示名匹配网关用量, 底栏也可显示 `tok/s`.
 - **Grok Build** — 底栏显示网关用量, 可选显示 `tok/s`.
+- **Antigravity CLI** — 底栏显示网关用量或 Google 账号额度.
 
 安装或更新后重启 Agent, Pi 也可运行 `/reload`.
 
@@ -154,6 +156,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 ```jsonc
 {
   "providerUsage": {
+    "quotaDisplay": "used", // 官方账号额度 (used 已用, left 剩余)
     // auto | sub2api | openai-compatible | one-api | one-hub |
     // done-hub | new-api | claude-code-hub | openrouter | commandcode | <自定义 route id>
     "preset": "auto", // 自动探测, 也可指定上面列出的协议

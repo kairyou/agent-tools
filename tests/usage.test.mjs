@@ -271,7 +271,7 @@ test("v1 usage rate-limit windows require an explicit reset time", async () => {
     res.end("{}");
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "openai-compatible" });
-    assert.equal(payload.systemMessage, "Q $20.0/$100 | 5h $2.1/$10.0 ⟳\u20092h54m, W $153/$480");
+    assert.equal(payload.systemMessage, "Q $20.0/$100 | 5h $2.1/$10.0 ⟳\u20092h54m | W $153/$480");
   });
 });
 

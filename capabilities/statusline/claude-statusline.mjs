@@ -3,7 +3,7 @@
 // Reads session JSON from stdin and prints one compact status line.
 //
 // Default:
-//   ⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | w 41% ⟳ 3d1h
+//   ⎇ main | Opus 4.8 | 5h 7% ⟳ 2h54m | 7d 41% ⟳ 3d1h
 //
 // Customize with either:
 //   node statusline.mjs --fields branch,model,fiveHour,week
@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseJsonc } from "jsonc-parser";
 import { claudeOutputSpeed } from "../usage/lib/output-speed.mjs";
+import { quotaPercentage, quotaPercentageDisplay, quotaPercentageSuffix } from "../usage/lib/quota-percentage.mjs";
 import { retainedCacheEntries, usageAccountCacheKey } from "../usage/lib/cache-policy.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -39,7 +40,7 @@ const DEFAULT_CONFIG = {
     reset: "⟳",
     empty: "–",
     fiveHour: "5h",
-    week: "w",
+    week: "7d",
     context: "ctx",
   },
 };
@@ -116,6 +117,7 @@ function mergeConfig(cli) {
     ...DEFAULT_CONFIG,
     ...fileConfig,
     symbols: { ...DEFAULT_CONFIG.symbols, ...(fileConfig.symbols || {}) },
+    quotaDisplay: quotaPercentageDisplay(rootConfig.providerUsage?.quotaDisplay),
   };
 
   const fields =
@@ -164,10 +166,11 @@ function compactDuration(totalSeconds) {
 }
 
 function usageWindow(window, config) {
-  if (!window || typeof window.used_percentage !== "number") {
+  if (!Number.isFinite(window?.used_percentage)) {
     return "";
   }
-  const pct = `${Math.round(window.used_percentage)}%`;
+  const display = config.quotaDisplay;
+  const pct = `${quotaPercentage(window.used_percentage, display)}${quotaPercentageSuffix(display)}`;
   const left = compactDuration(secondsUntil(window.resets_at));
   return left ? `${pct} ${config.symbols.reset}\u2009${left}` : pct;
 }

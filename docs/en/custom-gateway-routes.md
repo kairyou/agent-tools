@@ -4,6 +4,9 @@ Advanced guide for [provider usage](../../README.md#provider-usage): write your 
 usage probe for relays the built-in presets cannot reach (e.g. cookie-authenticated
 gateways) without modifying package code.
 
+The Antigravity CLI usage footer reads the active Enterprise Gateway from
+`~/.gemini/config/config.json`, including gateways configured by CC Switch.
+
 ## Declare a route
 
 Write a route module and list it in `providerUsage.routes` (paths resolve against
@@ -23,6 +26,9 @@ id selects it directly.
 ```
 
 ## Route module API
+
+Use `D $12/$180 | W $34/$500` for used amounts and limits, and `balance $42`
+for wallet funds. The same gateway text is shared across agents.
 
 ```js
 // ~/.agent-tools/custom/my-gateway.mjs

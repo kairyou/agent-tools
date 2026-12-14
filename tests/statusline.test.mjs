@@ -53,17 +53,15 @@ test("Claude statusline renders configured fields in configured order", () => {
   assert.equal(result.stdout, `${basename(projectDir)} / Opus 4.8 / ctx 42%`);
 });
 
-test("Claude statusline keeps empty official rate limit placeholders", () => {
+test("Claude official quota uses the shared display preference and keeps empty placeholders", (t) => {
   const temp = mkdtempSync(join(tmpdir(), "agent-tools-statusline-"));
   const configFile = join(temp, "config.jsonc");
-  writeFileSync(configFile, JSON.stringify({
-    statusline: {
-      fields: ["model", "fiveHour", "week"],
-    },
-  }));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const config = { statusline: { fields: ["model", "fiveHour", "week"] } };
+  writeFileSync(configFile, JSON.stringify(config));
 
-  const result = spawnSync(process.execPath, [STATUSLINE_SCRIPT], {
-    input: JSON.stringify({ model: { display_name: "Claude Sonnet 4.5" } }),
+  const render = (rateLimits) => spawnSync(process.execPath, [STATUSLINE_SCRIPT], {
+    input: JSON.stringify({ model: { display_name: "Claude Sonnet 4.5" }, rate_limits: rateLimits }),
     env: {
       ...process.env,
       AGENT_TOOLS_HOME: temp,
@@ -74,9 +72,13 @@ test("Claude statusline keeps empty official rate limit placeholders", () => {
     encoding: "utf8",
   });
 
-  assert.equal(result.status, 0);
-  assert.equal(result.stderr, "");
-  assert.equal(result.stdout, "Sonnet 4.5 | 5h – | w –");
+  const empty = render();
+  assert.equal(empty.status, 0, empty.stderr);
+  assert.equal(empty.stdout, "Sonnet 4.5 | 5h – | 7d –");
+  const rateLimits = { five_hour: { used_percentage: 20.5 }, seven_day: { used_percentage: 70 } };
+  assert.equal(render(rateLimits).stdout, "Sonnet 4.5 | 5h 21% | 7d 70%");
+  writeFileSync(configFile, JSON.stringify({ ...config, providerUsage: { quotaDisplay: "left" } }));
+  assert.equal(render(rateLimits).stdout, "Sonnet 4.5 | 5h 79% left | 7d 30% left");
 });
 
 test("Claude statusline hides empty rate limit placeholders for relay base URLs", () => {
