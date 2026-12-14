@@ -33,6 +33,7 @@
 //   qwen     -> ~/.qwen/settings.json (usage footer)
 //   grok     -> ~/.grok/config.toml (usage footer)
 //   agy      -> ~/.gemini/antigravity-cli/settings.json (usage footer)
+//               ~/.gemini/config/hooks.json (session work log)
 // Runtime scripts are copied into ~/.agent-tools so this installer can be
 // run via npx from GitHub without requiring a persistent local clone.
 //
@@ -148,7 +149,7 @@ const AGENT_CAPS = {
   copilot: ["usage"],
   qwen: ["usage"],
   grok: ["usage"],
-  agy: ["usage"],
+  agy: ["usage", "log"],
 };
 const ALL_AGENTS = Object.keys(AGENT_CAPS);
 const VISION_MCP_NAME = "agent-tools-vision";
@@ -658,6 +659,40 @@ function runCodexLog(opts) {
         "inside Codex and approve the agent-tools hooks."
     );
   }
+}
+
+function runAgyLog(opts) {
+  const name = "agent-tools-log";
+  const file = path.join(path.dirname(usageCliHome("agy")), "config", "hooks.json");
+  const command = nodeCmd(RUNTIME.logHook) + " --agent=agy";
+  const handler = { command, timeout: 15 };
+  const desired = {
+    PreToolUse: [{ matcher: "write_file|edit_file", hooks: [handler] }],
+    PostToolUse: [{ matcher: "write_file|edit_file|run_command", hooks: [handler] }],
+    Stop: [handler],
+  };
+  console.log(`agy log: ${file}`);
+  const config = readJsonc(file);
+  if (typeof config !== "object" || Array.isArray(config)) throw new Error(`Invalid hook map in ${file}`);
+  const current = config[name];
+  if (current !== undefined) {
+    const ownHandlers = [current?.PreToolUse?.[0]?.hooks?.[0], current?.PostToolUse?.[0]?.hooks?.[0], current?.Stop?.[0]];
+    if (!ownHandlers.every((entry) => entry?.command === command)) {
+      throw new Error(`Cannot replace an existing ${name} hook in ${file}`);
+    }
+  } else if (opts.uninstall) return;
+
+  if (opts.dryRun) {
+    console.log(`  [dry-run] would ${opts.uninstall ? "remove" : "register"} ${name}`);
+    return;
+  }
+  const original = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "{}\n";
+  const bom = original.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const formattingOptions = { insertSpaces: true, tabSize: 2, eol: original.includes("\r\n") ? "\r\n" : "\n" };
+  const source = original.slice(bom.length);
+  const updates = opts.uninstall ? undefined : { ...current, ...desired };
+  const updated = bom + applyEdits(source, modify(source, [name], updates, { formattingOptions }));
+  if (updated !== original) writeText(file, updated, false);
 }
 
 // ---- Vision capability helpers. ----
@@ -2067,7 +2102,10 @@ const AGENTS = {
   copilot: (opts) => runCommandStatusline("copilot", opts),
   qwen: (opts) => runCommandStatusline("qwen", opts),
   grok: runGrokUsage,
-  agy: (opts) => runCommandStatusline("agy", opts),
+  agy: (opts) => {
+    if (wants(opts, "usage")) runCommandStatusline("agy", opts);
+    if (wants(opts, "log")) runAgyLog(opts);
+  },
 };
 
 function main() {

@@ -92,7 +92,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | Claude Code CLI status line | `statusline` | `claude` |
 | Gateway usage | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok`, `agy` (Antigravity CLI) |
 | Cross-model image understanding | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
-| Session work logs | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
+| Session work logs | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh`, `agy` |
 
 ### Status and usage
 

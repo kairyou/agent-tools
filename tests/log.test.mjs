@@ -17,9 +17,9 @@ function makeHome(config) {
   return home;
 }
 
-function fireEvent(home, event, preload) {
+function fireEvent(home, event, preload, hookArgs = []) {
   const args = preload ? ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, HOOK] : [HOOK];
-  const result = spawnSync(process.execPath, args, {
+  const result = spawnSync(process.execPath, [...args, ...hookArgs], {
     cwd: ROOT,
     env: { ...process.env, AGENT_TOOLS_HOME: home },
     input: JSON.stringify(event),
@@ -869,4 +869,54 @@ test("installer wires and unwires the claude log hooks", () => {
   assert.equal(cleaned.hooks.Stop.length, 2, "both user hooks survive uninstall");
   assert.ok(JSON.stringify(cleaned).includes("C:/custom/dist/log/hook.mjs"));
   assert.equal(JSON.stringify(cleaned).includes(runtimeHook), false);
+});
+
+
+test("Antigravity logs settled turns once and attributes late tool events to their original turn", () => {
+  const home = makeHome({ log: { format: "detailed", language: "en" } });
+  const reports = join(home, "reports");
+  const cwd = join(home, "project");
+  const transcriptPath = join(home, "transcript.jsonl");
+  const changedFile = join(cwd, "example.txt");
+  mkdirSync(cwd);
+  writeFileSync(join(home, "config.jsonc"), JSON.stringify({ log: { output: reports, language: "en" } }));
+  const reportFile = join(reports, `${today()}.md`);
+  const conversationId = "test-conversation";
+  const event = (hookEventName, fields) => {
+    const result = fireEvent(home, {
+      conversationId, rootConversationId: conversationId, cwd, transcriptPath, hookEventName, ...fields,
+    }, undefined, ["--agent=agy"]);
+    assert.equal(result.stderr, "");
+  };
+  const stop = { fullyIdle: true, terminationReason: "NO_TOOL_CALL" };
+  const toolCall = { id: "original-write", name: "write_file", args: { Path: changedFile } };
+  const user = (step_index, content) => ({ step_index, source: "USER_EXPLICIT", type: "USER_INPUT", content });
+  const reply = (step_index, content) => ({ step_index, source: "MODEL", type: "PLANNER_RESPONSE", content });
+  const firstInput = user(0, "<USER_REQUEST>\nCreate a test file for the first request.\n</USER_REQUEST>\n<ADDITIONAL_METADATA>hidden context</ADDITIONAL_METADATA>");
+  const firstReply = "Created the test file and verified that its expected content was present.";
+  const nextReply = "Reviewed the follow-up request and documented the verification results.";
+  const writeTranscript = (...rows) => writeFileSync(transcriptPath, rows.map((row) => JSON.stringify(row)).join("\n"));
+  writeTranscript(firstInput);
+  event("Stop", { ...stop, rootConversationId: "parent-conversation" });
+  assert.equal(existsSync(reportFile), false);
+  event("PreToolUse", { stepIdx: 1, toolCall });
+  writeFileSync(changedFile, "line added\n");
+  writeTranscript(firstInput, reply(2, firstReply));
+  event("Stop", { ...stop, fullyIdle: false });
+  assert.doesNotMatch(readFileSync(reportFile, "utf8"), /Created the test file/);
+  event("Stop", stop);
+  event("Stop", stop);
+  writeTranscript(firstInput, reply(2, firstReply), user(3, "Follow up on the test results and summarize the verification."), reply(4, nextReply));
+  event("Stop", stop);
+  event("PostToolUse", { stepIdx: 1, toolCall });
+  event("PostToolUse", { stepIdx: 1, toolCall });
+  const report = readFileSync(reportFile, "utf8");
+  const [first, second] = report.split("\n---\n");
+  assert.match(first, /Created the test file/);
+  assert.match(first, /example\.txt \| diff \+1\/-0 \| 1 ops/);
+  assert.match(second, /Reviewed the follow-up request/);
+  assert.doesNotMatch(second, /example\.txt/);
+  assert.doesNotMatch(report, /hidden context/);
+  assert.equal(report.split(firstReply).length, 2);
+  assert.equal(report.split(nextReply).length, 2);
 });

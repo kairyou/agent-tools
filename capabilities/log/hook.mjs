@@ -4,6 +4,7 @@
 // Wired as an agent hook (UserPromptSubmit / PreToolUse / PostToolUse / Stop).
 // Claude Code and Codex run it directly from their hook config; OpenCode goes
 // through the opencode-plugin.mjs adapter, which synthesizes these payloads.
+// Antigravity CLI normalizes its native events against the transcript.
 // Configured via `log` in ~/.agent-tools/config.jsonc:
 //   enabled   default true; false pauses recording without uninstalling
 //   output    daily: a single markdown file; detailed: a directory of <date>.md
@@ -24,6 +25,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { parse as parseJsonc } from "jsonc-parser";
+import { agyLogInput } from "./agy-hook.mjs";
 
 const MAX_SNAPSHOT_BYTES = 512 * 1024;
 const MIN_RESULT_SUMMARY_LENGTH = 24;
@@ -48,7 +50,8 @@ async function main() {
     return;
   }
 
-  const eventName = getEventName(hookInput);
+  const agy = process.argv.includes("--agent=agy");
+  const eventName = agy ? hookInput?.hookEventName : getEventName(hookInput);
   if (!["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"].includes(eventName)) {
     return;
   }
@@ -63,6 +66,11 @@ async function main() {
   // scopes that inherit the same output must land in the same file instead of
   // overwriting each other's entries.
   const scopeKey = `${effective.format}|${pathKey(effective.output)}`;
+
+  if (agy) {
+    hookInput = await agyLogInput(hookInput);
+    if (!hookInput) return;
+  }
 
   const now = new Date();
   const day = formatLocalDate(now);
@@ -264,7 +272,17 @@ async function handleEvent(state, input, context) {
     return;
   }
 
-  const turn = ensureCurrentTurn(session, timestamp, resolveProjectLabel(input, context.scopePath), context.scopeKey);
+  let turn;
+  if (input.agy_turn_id) {
+    turn = session.turns.find((entry) => entry.agy_turn_id === input.agy_turn_id);
+    if (!turn) {
+      turn = createTurn(session, timestamp, getPromptText(input), resolveProjectLabel(input, context.scopePath), context.scopeKey);
+      turn.agy_turn_id = input.agy_turn_id;
+      session.turns.push(turn);
+    }
+  } else {
+    turn = ensureCurrentTurn(session, timestamp, resolveProjectLabel(input, context.scopePath), context.scopeKey);
+  }
   turn.last_time = timestamp;
 
   if (eventName === "PreToolUse") {
@@ -284,6 +302,11 @@ async function handleEvent(state, input, context) {
     return;
   }
 
+  if (typeof input.agy_tool_call_id === "string" && input.agy_tool_call_id) {
+    turn.agy_tool_calls ??= [];
+    if (turn.agy_tool_calls.includes(input.agy_tool_call_id)) return;
+    turn.agy_tool_calls.push(input.agy_tool_call_id);
+  }
   recordToolUse(turn, input, { timestamp });
 }
 

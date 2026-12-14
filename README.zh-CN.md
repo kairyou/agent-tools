@@ -91,7 +91,7 @@ npx -y @kairyou/agent-tools@latest <capability> -a <agent...>
 | Claude Code CLI 状态栏 | `statusline` | `claude` |
 | 网关用量 | `usage` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` (DeepSeek Harness), `paseo`, `copilot`, `qwen`, `grok`, `agy` (Antigravity CLI) |
 | 跨模型识图 | `vision` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
-| 会话工作日志 | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh` |
+| 会话工作日志 | `log` | `claude`, `codex`, `opencode`, `pi`, `zcode`, `dsh`, `agy` |
 
 ### 状态与用量
 
