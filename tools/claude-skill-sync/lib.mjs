@@ -38,6 +38,7 @@ export function renderReport(current, pending) {
     `- Official source: ${pending.source.package}@${pending.source.version}`,
     `- Package integrity: ${pending.source.integrity}`,
     `- Bundle SHA-256: ${pending.source.bundleSha256}`,
+    ...(pending.source.capture ? [`- Runtime capture: ${JSON.stringify(pending.source.capture)}`] : []),
     `- Selection: ${JSON.stringify(pending.selection)}`, "",
     "## Selected content changes", "",
     ...(changes.length ? changes.map(({ name, status, use }) => `- ${name} (${status}) — ${use}`) : ["No selected content changed."]),

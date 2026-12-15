@@ -23,8 +23,8 @@ review that target instead. Treat this diff as the review scope.
 
 ## Phase 1 — Review (4 cleanup agents in parallel)
 
-Launch **4 independent review agents** using multi-agent capabilities, all in a
-single message so they run concurrently. Pass each agent the diff and one of
+Launch **4 independent review agents** concurrently in one message.
+Give each agent the diff and one of
 the four angles below. Each returns its findings with `file`, `line`, a
 one-line `summary`, and the concrete cost (what is duplicated, wasted, or
 harder to maintain).
@@ -32,7 +32,7 @@ harder to maintain).
 ### Reuse
 
 Flag new code that re-implements something the codebase
-already has — Grep shared/utility modules and files adjacent to the change,
+already has — search shared/utility modules and files adjacent to the change,
 and name the existing helper to call instead.
 
 ### Simplification
@@ -61,7 +61,7 @@ that change.
 
 ## Phase 2 — Apply the fixes
 
-Wait for all four agents to complete, dedup findings that point at the same
+After all review angles are complete, deduplicate findings that point at the same
 line or mechanism, and fix each remaining one directly. Skip any finding whose
 fix would change intended behavior, require changes well outside the reviewed
 diff, or that you judge to be a false positive — note the skip rather than

@@ -52,16 +52,8 @@ jobs:
             args+=(--version "$REQUESTED_VERSION")
           fi
           set -o pipefail
-          if npm run claude-skills:fetch -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/claude-skill-fetch.log"; then
-            echo "fetched=true" >> "$GITHUB_OUTPUT"
-          else
-            status=("${PIPESTATUS[@]}")
-            if [[ "${status[0]}" == 3 && "${status[1]}" == 0 && "$GITHUB_EVENT_NAME" == schedule ]]; then
-              echo "::warning title=Claude skill sync skipped::The official package has no entry-point JavaScript source. See the fetch log for the version."
-            else
-              exit 1
-            fi
-          fi
+          npm run claude-skills:fetch -- "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/claude-skill-fetch.log"
+          echo "fetched=true" >> "$GITHUB_OUTPUT"
 
       - name: Render and verify final candidate
         id: candidate

@@ -14,9 +14,9 @@ agent-tools/
 │   ├── workflow/      # Workflow-oriented skills.
 │   │   ├── at-commit/   # Conventional Commit message skill.
 │   │   ├── at-daily-log/ # Daily work reports from Git history.
-│   │   ├── at-review/   # Review local or hosted changes for bugs and regressions.
+│   │   ├── at-review/   # Review local or hosted changes for bugs, regressions, and convention violations.
 │   │   ├── at-self-eval/ # Performance self-evaluations from Git history and logs.
-│   │   └── at-simplify/ # Reduce complexity and duplication in changes.
+│   │   └── at-simplify/ # Reduce redundancy and complexity through reuse, efficiency, and abstraction review.
 │   └── systems/       # Self-contained Skills for external systems.
 │       └── at-zentao/   # Self-contained ZenTao development and task-lifecycle workflow.
 ├── docs/              # Advanced guides and contributor reference.

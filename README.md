@@ -33,7 +33,9 @@ Use `/at-commit [<language>]` to set the language of the text after the colon in
 
 ### at-review
 
-Review local changes or a hosted PR/MR for bugs, regressions, and convention violations.
+Review local changes or a hosted PR/MR for bugs, regressions, and convention violations. Use
+`at-simplify` to reduce redundancy and complexity by checking reuse, efficiency,
+and abstraction issues.
 
 ```bash
 npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
@@ -43,7 +45,8 @@ npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
 
 ### at-simplify
 
-Simplify changed code to reduce redundancy and complexity.
+Reduce redundancy and complexity by checking changed code for reuse, efficiency,
+and abstraction issues, then apply improvements.
 
 ```bash
 npx -y skills@latest add kairyou/agent-tools --skill at-simplify -g -y

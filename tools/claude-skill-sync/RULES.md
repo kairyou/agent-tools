@@ -19,7 +19,11 @@ telemetry, PR comment posting, or session-dependent prefixes.
 
 `official.mjs` downloads the matching Linux x64 package and verifies npm's SHA-512
 integrity before reading `package/claude` through `tar`. `bundle.mjs` parses its
-embedded JavaScript modules without installing or executing upstream code.
+embedded JavaScript modules as data. On a source-less build, `runtime.mjs` runs
+the verified host executable with an isolated profile, a fixed model, and a
+temporary Git fixture. It reads the expanded command block from each request to
+a loopback mock API, checks the tool selection, and derives the JSON and fixes
+sections from the default and `--fix` review variants.
 
 Command registration identifies the entrypoints. The review call site supplies
 the effort router, output formatter, and Agent/host-reporting predicates. Local
@@ -38,20 +42,23 @@ String operations are limited to `trim` and `startsWith`. It rejects unknown act
 operations, missing or ambiguous imports/commands, and excessive interpretation.
 It never calls upstream JavaScript through eval, Function, or dynamic import.
 
-Reuse, Simplification, Altitude, and other referenced text are resolved from the
-same official bundle. The snapshot stores complete selected texts rather than
-third-party prompt IDs or locally frozen fragments. Any selected text change
-participates in candidate review.
+Reuse, Simplification, Altitude, and other referenced text come from the same
+official package. The snapshot stores complete selected texts. Any selected
+text change participates in candidate review.
 
 ## Local adaptations
 
 - Markdown findings by default; the official JSON contract is scoped to `--json`.
 - Apply the official fixes section only when `--fix` was passed.
-- Generalize Agent and host-reporting tool names.
+- Use common file-reading and search verbs and generalize Agent and host-reporting tool names.
 - Include `AGENTS.md` and agent-level instructions alongside `CLAUDE.md`.
-- Quote `@{upstream}` for PowerShell.
+- Quote `@{upstream}` for PowerShell and express shell restrictions as command guidance.
 - Use portable skill names and frontmatter.
 - Add read-only hosted PR/MR target guidance through `references/review-targets.md`.
+
+Portability rewrites normalize tool and instruction-file names across formatting
+and naming variations. They do not infer workflow changes; upstream text changes
+remain part of the candidate diff for review.
 
 The output contract is located using text extracted from the same package, not a
 fixed sentence. Other upstream content, including unavailable-Agent fallback
@@ -59,8 +66,8 @@ instructions within the high recipe, remains intact.
 
 ## Verification boundary
 
-Real packages 2.1.260, 2.1.292, 2.1.293, 2.1.314, 2.1.316, and 2.1.330 were
-verified. The older monolithic 2.1.235 layout is unsupported. The module format
-and command/router interfaces are internal implementation details, so future
-structural changes can still require maintenance. Unknown cases stop generation
-instead of guessing or silently retaining an older snapshot.
+Static extraction was verified on 2.1.260, 2.1.292, 2.1.293, 2.1.314, 2.1.316,
+2.1.330, and 2.1.337. Claude Code 2.1.345 (stable) and 2.1.347 (latest) were
+verified on the Windows x64 runtime path. Changes to the module format or expanded
+command structure can require extractor maintenance. Validation failures stop
+candidate generation.

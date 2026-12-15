@@ -33,6 +33,7 @@ npx -y skills@latest add kairyou/agent-tools --skill at-commit -g -y
 ### at-review
 
 审查本地改动或托管的 PR/MR, 查找 bug, 回归风险和约定违规.
+`at-simplify` 通过检查代码复用、效率和抽象层次, 减少冗余和复杂度.
 
 ```bash
 npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
@@ -42,7 +43,7 @@ npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
 
 ### at-simplify
 
-简化改动中的代码, 减少冗余和复杂度.
+检查改动中的代码复用、效率和抽象层次, 减少冗余和复杂度, 并应用改进.
 
 ```bash
 npx -y skills@latest add kairyou/agent-tools --skill at-simplify -g -y

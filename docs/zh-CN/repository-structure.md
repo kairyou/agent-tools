@@ -14,9 +14,9 @@ agent-tools/
 │   ├── workflow/      # 工作流类 skills.
 │   │   ├── at-commit/   # 生成 Conventional Commits message.
 │   │   ├── at-daily-log/ # 根据 Git 历史生成工作日报.
-│   │   ├── at-review/   # 审查本地或托管改动中的 bug 与回归风险.
+│   │   ├── at-review/   # 审查本地或托管改动中的 bug、回归风险与约定违规.
 │   │   ├── at-self-eval/ # 根据 Git 历史和日志生成绩效自评.
-│   │   └── at-simplify/ # 减少改动中的冗余和复杂度.
+│   │   └── at-simplify/ # 检查代码复用、效率和抽象层次, 减少改动中的冗余和复杂度.
 │   └── systems/       # 面向外部系统的自包含 Skills.
 │       └── at-zentao/   # 自包含的禅道研发事项与任务生命周期工作流.
 ├── docs/              # 高级指南和贡献者参考.

@@ -18,7 +18,6 @@ import {
 } from "./lib.mjs";
 import { SKILLS } from "./manifest.mjs";
 import { renderSkills } from "./render.mjs";
-import { SourceLessBundleError } from "./bundle.mjs";
 
 function usage() {
   console.error("usage: cli.mjs <fetch|inspect|apply|check> [--version X] [--write] [--dry-run]");
@@ -93,8 +92,10 @@ async function main() {
     const version = options.version || (await discoverLatestVersion());
     console.log(`Checking Claude Code ${version}`);
     const snapshot = await fetchUpstream(version);
+    renderSkills(snapshot);
     const { changes, wrote } = writePending(snapshot);
     console.log(`Fetched Claude Code ${version} from ${snapshot.source.package}@${snapshot.source.version}`);
+    if (snapshot.source.capture) console.log("Captured built-in command prompts through the local mock API.");
     console.log(`${changes.length} selected content section(s) differ from current.`);
     console.log(wrote ? path.relative(ROOT, REPORT_FILE) : "No pending update was written.");
     return;
@@ -144,7 +145,5 @@ async function main() {
 
 main().catch((error) => {
   console.error(`Error: ${error.message}`);
-  // The scheduled workflow distinguishes intentionally skipped source-less
-  // releases from failures that require intervention.
-  process.exitCode = error instanceof SourceLessBundleError ? 3 : 1;
+  process.exitCode = 1;
 });
