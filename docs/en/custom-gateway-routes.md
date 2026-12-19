@@ -21,12 +21,27 @@ The Antigravity CLI usage footer reads the active Enterprise Gateway from
 
 ## Cloud credentials
 
-For these plans, set the cloud credentials for the account that owns the active model key in the agent's environment.
+In `~/.agent-tools/config.jsonc`, configure the account that owns the model key. Both fields accept a string or an environment variable reference.
 
-- Bailian Coding Plan and personal Token Plan (Beijing, Singapore) — `ALIBABA_CLOUD_ACCESS_KEY_ID` and `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM users need `modelstudio:GenerateCLIAccessToken` and access to the plan.
+```jsonc
+{
+  "providerUsage": {
+    "bailian": {
+      "accessKeyId": "your-access-key-id",
+      "accessKeySecret": "your-access-key-secret"
+    },
+    "ark": {
+      "accessKeyId": "your-access-key-id",
+      "accessKeySecret": { "env": "MY_ARK_SECRET" }
+    }
+  }
+}
+```
+
+If you omit a provider, usage reads its standard environment variables.
+
+- Bailian Coding Plan and personal Token Plan — `ALIBABA_CLOUD_ACCESS_KEY_ID` and `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM users need `modelstudio:GenerateCLIAccessToken` and access to the plan.
 - Volcengine Ark Coding Plan (`/api/coding`) and Agent Plan (`/api/plan`) — `VOLCENGINE_ACCESS_KEY` and `VOLCENGINE_SECRET_KEY` with permission for `GetCodingPlanUsage` or `GetAFPUsage`, respectively.
-
-For temporary credentials, also set `ALIBABA_CLOUD_SECURITY_TOKEN` or `VOLCENGINE_SESSION_TOKEN`.
 
 ## Declare a route
 

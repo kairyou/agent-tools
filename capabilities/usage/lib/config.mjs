@@ -3,23 +3,10 @@
 
 import { readFile, writeFile, mkdir, open, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
-import { parse as parseJsonc } from "jsonc-parser";
+import { dirname, join } from "node:path";
+import { loadProviderConfig, usageHome } from "./provider-config.mjs";
 
-function installedUsageHome() {
-  // Installed usage bundles sit next to the statusline's dist directory.
-  // A launcher may no longer have the environment used to install them.
-  const entry = dirname(fileURLToPath(import.meta.url));
-  const directory = basename(entry) === "opencode" ? dirname(entry) : entry;
-  const dist = dirname(directory);
-  if (basename(directory) !== "usage" || basename(dist) !== "dist") return "";
-  const home = dirname(dist);
-  return existsSync(join(home, "config.jsonc")) ? home : "";
-}
-
-export const AGENT_TOOLS_HOME = process.env.AGENT_TOOLS_HOME || installedUsageHome() || join(homedir(), ".agent-tools");
+export const AGENT_TOOLS_HOME = usageHome();
 export const AGENT_CONFIG_PATH = join(AGENT_TOOLS_HOME, "config.jsonc");
 export const DEBUG_PATH = join(AGENT_TOOLS_HOME, "logs", "usage-debug.log");
 export const CACHE_DIR = join(AGENT_TOOLS_HOME, "cache");
@@ -39,22 +26,8 @@ export async function readTextIfExists(path) {
   return readFile(path, "utf8");
 }
 
-let agentConfigCache;
-export async function agentConfig() {
-  if (agentConfigCache) return agentConfigCache;
-  try {
-    const raw = await readTextIfExists(AGENT_CONFIG_PATH);
-    if (!raw.trim()) {
-      agentConfigCache = {};
-      return agentConfigCache;
-    }
-    const errors = [];
-    const parsed = parseJsonc(raw.replace(/^\uFEFF/, ""), errors, { allowTrailingComma: true });
-    agentConfigCache = (errors.length === 0 && parsed?.providerUsage) || {};
-  } catch {
-    agentConfigCache = {};
-  }
-  return agentConfigCache;
+export function agentConfig() {
+  return loadProviderConfig(AGENT_CONFIG_PATH);
 }
 
 const DEBUG_LOG_MAX_BYTES = 256 * 1024;

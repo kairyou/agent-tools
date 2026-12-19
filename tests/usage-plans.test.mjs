@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -140,6 +142,57 @@ test("Bailian exchanges signed credentials for a temporary console token in the 
   delete process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET;
   await assert.rejects(query("https://coding-intl.dashscope.aliyuncs.com/v1"), /requires ALIBABA/);
   assert.equal(fetch.mock.callCount(), 4);
+});
+
+test("bundled CLI honors configured cloud accounts and isolates incomplete credentials from snapshots", () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-tools-cloud-account-"));
+  const cli = fileURLToPath(new URL("../dist/usage/cli.mjs", import.meta.url));
+  const mock = `
+    globalThis.fetch = async (url, { headers }) => {
+      // Match fetch's header validation, which can echo invalid values in its error.
+      const auth = new Headers(headers).get("authorization");
+      if (headers["x-security-token"] || headers["x-acs-security-token"]) throw new Error("unrelated token");
+      if (auth.startsWith("HMAC-SHA256 Credential=fixture-ark/")) {
+        return Response.json({ Result: { QuotaUsage: [{ Level: "weekly", Percent: 25 }] } });
+      }
+      if (auth.startsWith("ACS3-HMAC-SHA256 Credential=fixture-bailian,")) {
+        return Response.json({ cliAccessToken: "fixture-temporary" });
+      }
+      if (auth === "Bearer fixture-temporary") {
+        return Response.json({ data: { DataV2: { per1MonthPercentage: 0.2 } } });
+      }
+      return Response.json({ Result: { QuotaUsage: [{ Level: "weekly", Percent: 99 }] } });
+    };
+  `;
+  const preload = `data:text/javascript,${encodeURIComponent(mock)}`;
+  const ark = "https://ark.cn-beijing.volces.com/api/coding/v3";
+  const bailian = "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1";
+  const providerUsage = {
+    ark: { accessKeyId: { env: "TEST_ARK_ID" }, accessKeySecret: "fixture-ark-secret" },
+    bailian: { accessKeyId: "fixture-bailian", accessKeySecret: { env: "TEST_BAILIAN_SECRET" } },
+  };
+  writeFileSync(join(root, "config.jsonc"), `{ // cloud credentials\n"providerUsage": ${JSON.stringify(providerUsage)}, }`);
+  function run(baseUrl, overrides = {}) {
+    return execFileSync(process.execPath, ["--import", preload, cli, "--agent", "codex"], {
+      encoding: "utf8",
+      env: {
+        ...process.env, AGENT_TOOLS_HOME: root, CODEX_HOME: root, PROVIDER_USAGE_DEBUG: "1",
+        PROVIDER_USAGE_BASE_URL: baseUrl, PROVIDER_USAGE_API_KEY: "fixture-model-key",
+        VOLCENGINE_ACCESS_KEY: "other-ark", VOLCENGINE_SECRET_KEY: "other-secret", VOLCENGINE_SESSION_TOKEN: "other-token",
+        ALIBABA_CLOUD_ACCESS_KEY_ID: "other-bailian", ALIBABA_CLOUD_ACCESS_KEY_SECRET: "other-secret",
+        ALIBABA_CLOUD_SECURITY_TOKEN: "other-token", TEST_ARK_ID: "fixture-ark", TEST_BAILIAN_SECRET: "fixture-secret",
+        ...overrides,
+      },
+    }).trim();
+  }
+  assert.equal(run(ark), "7d 25%");
+  assert.equal(run(bailian), "M 20%");
+  assert.equal(run(ark, { TEST_ARK_ID: "" }), "");
+  assert.equal(run(ark, { TEST_ARK_ID: "fixture-invalid\nheader" }), "");
+  assert.equal(run(bailian, { TEST_BAILIAN_SECRET: "" }), "");
+  for (const file of ["cache/usage-snapshot.json", "cache/usage-refresh-state.json", "logs/usage-debug.log"]) {
+    assert.doesNotMatch(readFileSync(join(root, file), "utf8"), /fixture-|other-token|other-secret/);
+  }
 });
 
 test("plan routing excludes lookalikes and ordinary inference endpoints", async () => {

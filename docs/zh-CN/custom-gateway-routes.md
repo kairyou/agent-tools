@@ -18,12 +18,27 @@ Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启�
 
 ## 云账号凭据
 
-以下套餐需在 Agent 的运行环境中配置与当前模型密钥归属一致的云账号凭据.
+在 `~/.agent-tools/config.jsonc` 中按需配置当前模型密钥所属账号. 两个字段均可直接填写或引用环境变量.
 
-- 阿里百炼 Coding Plan 和个人 Token Plan (北京, 新加坡) — `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM 用户需有 `modelstudio:GenerateCLIAccessToken` 和对应套餐的查询权限.
+```jsonc
+{
+  "providerUsage": {
+    "bailian": {
+      "accessKeyId": "your-access-key-id",
+      "accessKeySecret": "your-access-key-secret"
+    },
+    "ark": {
+      "accessKeyId": "your-access-key-id",
+      "accessKeySecret": { "env": "MY_ARK_SECRET" }
+    }
+  }
+}
+```
+
+未配置对应服务商时, 自动读取以下环境变量.
+
+- 阿里百炼 Coding Plan 和个人 Token Plan — `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM 用户需有 `modelstudio:GenerateCLIAccessToken` 和对应套餐的查询权限.
 - 火山方舟 Coding Plan (`/api/coding`) 和 Agent Plan (`/api/plan`) — `VOLCENGINE_ACCESS_KEY` 和 `VOLCENGINE_SECRET_KEY`, 分别需要 `GetCodingPlanUsage` 和 `GetAFPUsage` 权限.
-
-使用临时凭据时, 还需设置 `ALIBABA_CLOUD_SECURITY_TOKEN` 或 `VOLCENGINE_SESSION_TOKEN`.
 
 ## 声明路由
 

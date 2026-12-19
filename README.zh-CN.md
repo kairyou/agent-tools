@@ -132,7 +132,7 @@ Desktop 将 `providerUsage.outputSpeed` 设为 `true`.
 OpenRouter 和 Command Code. 具体兼容性取决于网关版本及其开放的用量接口.
 直连 Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, 小米 MiMo,
 Vercel AI Gateway, GLM/Z.AI, MiniMax 或 Kimi Code 时, 自动查询余额或套餐额度.
-阿里百炼和火山方舟的套餐查询需配置[云账号凭据](docs/zh-CN/custom-gateway-routes.md#云账号凭据).
+阿里百炼和火山方舟的[云账号凭据](docs/zh-CN/custom-gateway-routes.md#云账号凭据)可在 `config.jsonc` 或环境变量中设置.
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex

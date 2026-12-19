@@ -136,7 +136,7 @@ Claude Code Hub, OpenRouter, and Command Code. Compatibility depends on the
 gateway version and enabled usage endpoints.
 Usage detects balances or plan limits for Ollama Cloud, DeepSeek, Moonshot,
 SiliconFlow, StepFun, Xiaomi MiMo, Vercel AI Gateway, GLM/Z.AI, MiniMax and Kimi Code.
-Bailian and Volcengine Ark plans require [cloud credentials](docs/en/custom-gateway-routes.md#cloud-credentials).
+Set [cloud credentials](docs/en/custom-gateway-routes.md#cloud-credentials) for Bailian and Volcengine Ark in `config.jsonc` or environment variables.
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex

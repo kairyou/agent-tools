@@ -26,13 +26,11 @@ export function cloudPlanFor(baseUrl) {
   const region = BAILIAN_REGIONS.get(url.hostname);
   if (region) return {
     id: "bailian", region, tokenPlan: url.hostname.startsWith("token-plan."),
-    accessKeyId: process.env.ALIBABA_CLOUD_ACCESS_KEY_ID,
   };
   const ark = /^ark\.([a-z0-9-]+)\.volces\.com$/.exec(url.hostname);
   const path = /^\/api\/(coding|plan)(?:\/|$)/.exec(url.pathname);
   if (ark && path) return {
     id: "ark", region: ark[1], agentPlan: path[1] === "plan",
-    accessKeyId: process.env.VOLCENGINE_ACCESS_KEY,
   };
 }
 

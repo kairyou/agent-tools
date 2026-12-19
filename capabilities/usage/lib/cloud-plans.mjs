@@ -1,6 +1,7 @@
 // Ark and Model Studio query the cloud account, using their signed control-plane APIs.
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./http.mjs";
+import { cloudCredentials } from "./provider-config.mjs";
 import { pickNumber } from "./format.mjs";
 import { durationLabel, percentWindows } from "./plan-windows.mjs";
 
@@ -9,9 +10,16 @@ const hmac = (key, text) => createHmac("sha256", key).update(text).digest();
 
 // Keep temporary tokens and signed request details out of relay debug logs and snapshots.
 async function post(url, headers, body) {
-  const response = await fetch(url.href, {
-    method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS),
-  });
+  let response;
+  try {
+    response = await fetch(url.href, {
+      method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // Header validation errors can include the entire Authorization or session token.
+    const reason = error?.name === "TimeoutError" ? "timed out" : "failed";
+    throw new Error(`${url.host} request ${reason}`);
+  }
   if (!response.ok) throw new Error(`${url.host} returned HTTP ${response.status}`);
   try {
     return await response.json();
@@ -48,18 +56,20 @@ function arkWindows(result, agentPlan) {
   return percentWindows(windows, result?.Tier);
 }
 
-export async function arkPlan({ region, agentPlan, accessKeyId }) {
-  const secret = process.env.VOLCENGINE_SECRET_KEY;
-  if (!accessKeyId || !secret) throw new Error("Ark requires VOLCENGINE_ACCESS_KEY and VOLCENGINE_SECRET_KEY");
+export async function arkPlan({ region, agentPlan }) {
+  const { accessKeyId, accessKeySecret, sessionToken } = cloudCredentials("ark");
+  if (!accessKeyId || !accessKeySecret) {
+    throw new Error("Ark requires VOLCENGINE_ACCESS_KEY and VOLCENGINE_SECRET_KEY or providerUsage.ark");
+  }
   const action = agentPlan ? "GetAFPUsage" : "GetCodingPlanUsage";
   const url = new URL(`https://open.volcengineapi.com/?Action=${action}&Version=2024-01-01`);
   const time = new Date().toISOString().replace(/[-:]|\.\d{3}/g, "");
   const digest = sha256("{}");
   const headers = { "content-type": "application/json", "x-content-sha256": digest, "x-date": time };
-  if (process.env.VOLCENGINE_SESSION_TOKEN) headers["x-security-token"] = process.env.VOLCENGINE_SESSION_TOKEN;
+  if (sessionToken) headers["x-security-token"] = sessionToken;
   const { signed, hash } = canonicalPost(url, headers, digest);
   const scope = [time.slice(0, 8), region, "ark", "request"];
-  const key = scope.reduce((key, part) => hmac(key, part), secret);
+  const key = scope.reduce((key, part) => hmac(key, part), accessKeySecret);
   const stamp = scope.join("/");
   const signature = hmac(key, ["HMAC-SHA256", time, stamp, hash].join("\n")).toString("hex");
   headers.authorization = `HMAC-SHA256 Credential=${accessKeyId}/${stamp}, SignedHeaders=${signed}, Signature=${signature}`;
@@ -68,10 +78,10 @@ export async function arkPlan({ region, agentPlan, accessKeyId }) {
   return arkWindows(response?.Result, agentPlan);
 }
 
-async function bailianToken(region, accessKeyId) {
-  const secret = process.env.ALIBABA_CLOUD_ACCESS_KEY_SECRET;
-  if (!accessKeyId || !secret) {
-    throw new Error("Bailian requires ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET");
+async function bailianToken(region) {
+  const { accessKeyId, accessKeySecret, sessionToken } = cloudCredentials("bailian");
+  if (!accessKeyId || !accessKeySecret) {
+    throw new Error("Bailian requires ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET or providerUsage.bailian");
   }
   const url = new URL(`https://modelstudio.${region}.aliyuncs.com/modelstudio/cli/generateAccessToken`);
   const digest = sha256("");
@@ -83,9 +93,9 @@ async function bailianToken(region, accessKeyId) {
     "x-acs-signature-nonce": randomUUID(),
     "x-acs-version": "2026-02-10",
   };
-  if (process.env.ALIBABA_CLOUD_SECURITY_TOKEN) headers["x-acs-security-token"] = process.env.ALIBABA_CLOUD_SECURITY_TOKEN;
+  if (sessionToken) headers["x-acs-security-token"] = sessionToken;
   const { signed, hash } = canonicalPost(url, headers, digest);
-  const signature = hmac(secret, `ACS3-HMAC-SHA256\n${hash}`).toString("hex");
+  const signature = hmac(accessKeySecret, `ACS3-HMAC-SHA256\n${hash}`).toString("hex");
   headers.authorization = `ACS3-HMAC-SHA256 Credential=${accessKeyId},SignedHeaders=${signed},Signature=${signature}`;
   const response = await post(url, headers, "");
   const token = response?.cliAccessToken;
@@ -120,8 +130,8 @@ function bailianTokenWindows(data) {
   return percentWindows(windows.sort((a, b) => a.minutes - b.minutes), data?.planName);
 }
 
-export async function bailianPlan({ region, tokenPlan, accessKeyId }) {
-  const token = await bailianToken(region, accessKeyId);
+export async function bailianPlan({ region, tokenPlan }) {
+  const token = await bailianToken(region);
   const intl = region === "ap-southeast-1";
   const host = intl ? "bailian-singapore-cs.alibabacloud.com" : "bailian-cs.console.aliyun.com";
   const action = intl ? "IntlBroadScopeAspnGateway" : "BroadScopeAspnGateway";
