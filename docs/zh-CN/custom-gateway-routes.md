@@ -6,12 +6,24 @@ Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启�
 
 ## 内置查询
 
-`providerUsage.preset` 默认为 `auto`, 按域名选择查询接口并复用当前 Agent 的 API Key.
+`providerUsage.preset` 默认为 `auto`, 按域名和路径选择接口. 额度百分比统一遵循 `quotaDisplay`.
 
-- Ollama Cloud 分开显示套餐消耗和另购余额. Ollama 和 Step Plan 的额度百分比遵循 `quotaDisplay`.
+- Ollama Cloud 分开显示套餐消耗和另购余额.
+- GLM/Z.AI 的 `/api/coding` 查询套餐, `/api/paas` 查询余额, 共用的 Anthropic 端点优先查询套餐.
+- MiniMax 按模型查询套餐额度, 国内站的 `sk-api-` 密钥查询余额.
+- Kimi Code 的 `/coding` 和 `/coding/v1` 查询套餐和加油包余额, Moonshot API 查询账户余额.
 - StepFun 的 `/step_plan` 路径和小米 MiMo 的 `token-plan-*` 域名查询套餐额度, 普通 API 地址查询余额.
 - Sub2API 在接口提供时显示套餐名称和计费倍率. 标准周窗口按起点加 7 天计算重置时间.
 - SiliconFlow 依赖 `/v1/user/info`. 若返回 HTTP 410, 请在服务商控制台查看余额.
+
+## 云账号凭据
+
+以下套餐需在 Agent 的运行环境中配置与当前模型密钥归属一致的云账号凭据.
+
+- 阿里百炼 Coding Plan 和个人 Token Plan (北京, 新加坡) — `ALIBABA_CLOUD_ACCESS_KEY_ID` 和 `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM 用户需有 `modelstudio:GenerateCLIAccessToken` 和对应套餐的查询权限.
+- 火山方舟 Coding Plan (`/api/coding`) 和 Agent Plan (`/api/plan`) — `VOLCENGINE_ACCESS_KEY` 和 `VOLCENGINE_SECRET_KEY`, 分别需要 `GetCodingPlanUsage` 和 `GetAFPUsage` 权限.
+
+使用临时凭据时, 还需设置 `ALIBABA_CLOUD_SECURITY_TOKEN` 或 `VOLCENGINE_SESSION_TOKEN`.
 
 ## 声明路由
 

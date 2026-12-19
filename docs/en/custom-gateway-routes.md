@@ -9,12 +9,24 @@ The Antigravity CLI usage footer reads the active Enterprise Gateway from
 
 ## Built-in queries
 
-With `providerUsage.preset` set to `auto`, usage selects a query by host and uses the active agent's API key.
+`providerUsage.preset` defaults to `auto`. Usage selects the query by host and path. `quotaDisplay` controls all quota percentages.
 
-- Ollama Cloud shows included spend and purchased credits separately. Ollama and Step Plan percentages follow `quotaDisplay`.
+- Ollama Cloud shows included spend and purchased credits separately.
+- GLM/Z.AI queries the plan on `/api/coding` and the balance on `/api/paas`. The shared Anthropic endpoint tries the plan first.
+- MiniMax queries plan limits by model. Chinese `sk-api-` keys select the account balance.
+- Kimi Code uses `/coding` or `/coding/v1` for plan limits and extra credits. Moonshot API keys select the account balance.
 - StepFun's `/step_plan` path and Xiaomi MiMo's `token-plan-*` hosts select plan quotas. Regular API hosts and paths select balances.
 - Sub2API shows the plan name and billing multiplier when available. Its weekly window resets seven days after the reported start.
 - SiliconFlow relies on `/v1/user/info`. If it returns HTTP 410, check the balance in the provider console.
+
+## Cloud credentials
+
+For these plans, set the cloud credentials for the account that owns the active model key in the agent's environment.
+
+- Bailian Coding Plan and personal Token Plan (Beijing, Singapore) — `ALIBABA_CLOUD_ACCESS_KEY_ID` and `ALIBABA_CLOUD_ACCESS_KEY_SECRET`. RAM users need `modelstudio:GenerateCLIAccessToken` and access to the plan.
+- Volcengine Ark Coding Plan (`/api/coding`) and Agent Plan (`/api/plan`) — `VOLCENGINE_ACCESS_KEY` and `VOLCENGINE_SECRET_KEY` with permission for `GetCodingPlanUsage` or `GetAFPUsage`, respectively.
+
+For temporary credentials, also set `ALIBABA_CLOUD_SECURITY_TOKEN` or `VOLCENGINE_SESSION_TOKEN`.
 
 ## Declare a route
 

@@ -134,8 +134,9 @@ View gateway balance and usage in your agent. These settings also apply to Claud
 Built-in routes include Sub2API, One API (including OneHub and DoneHub), New API,
 Claude Code Hub, OpenRouter, and Command Code. Compatibility depends on the
 gateway version and enabled usage endpoints.
-For Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, Xiaomi MiMo and
-Vercel AI Gateway, usage detects the host and queries available balances or plan limits.
+Usage detects balances or plan limits for Ollama Cloud, DeepSeek, Moonshot,
+SiliconFlow, StepFun, Xiaomi MiMo, Vercel AI Gateway, GLM/Z.AI, MiniMax and Kimi Code.
+Bailian and Volcengine Ark plans require [cloud credentials](docs/en/custom-gateway-routes.md#cloud-credentials).
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex
@@ -168,7 +169,8 @@ Direct connections to OpenAI or Anthropic skip gateway queries. If a query retur
     // auto | sub2api | openai-compatible | one-api | one-hub |
     // done-hub | new-api | claude-code-hub | openrouter | commandcode |
     // ollama | deepseek | moonshot | siliconflow | stepfun | stepfun-plan |
-    // mimo | mimo-plan | vercel | <custom-route-id>
+    // mimo | mimo-plan | vercel | glm | glm-plan | minimax | minimax-plan |
+    // kimi-code | bailian | ark | <custom-route-id>
     "preset": "auto", // auto-detect, or select one protocol listed above
     "days": 30,       // how many recent days of spend to count
     "outputSpeed": false, // true: show estimated output speed (tok/s)

@@ -1,5 +1,5 @@
 import { scryptSync } from "node:crypto";
-import { usageRouteCacheKey } from "./urls.mjs";
+import { cloudPlanFor, usageRouteCacheKey } from "./urls.mjs";
 
 // Retention bounds abandoned accounts without a cleanup timer. Display freshness
 // is checked separately; retaining an entry does not make its quota current.
@@ -10,7 +10,9 @@ const accountKeys = new Map();
 
 export function usageAccountCacheKey({ baseUrl, key } = {}) {
   if (!baseUrl || !key) return "";
-  const route = usageRouteCacheKey(baseUrl);
+  const cloud = cloudPlanFor(baseUrl);
+  const base = usageRouteCacheKey(baseUrl);
+  const route = cloud ? JSON.stringify([base, cloud.accessKeyId]) : base;
   const identity = JSON.stringify([route, key]);
   const cached = accountKeys.get(identity);
   if (cached) return cached;

@@ -7,7 +7,7 @@ import { debugLog } from "./config.mjs";
 // No user waits on this request: the hook reads a snapshot and refreshes in a
 // detached process, and skill/CLI queries are explicit. Custom routes can pass
 // their own timeoutMs.
-const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
 const SHIELD_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36";

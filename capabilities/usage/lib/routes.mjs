@@ -14,6 +14,7 @@ import {
 } from "./config.mjs";
 import {
   cleanBaseUrl,
+  cloudPlanFor,
   serviceRoot,
   joinUrl,
   hostIncludes,
@@ -32,6 +33,7 @@ import {
   formatClaudeCodeHubLine,
   formatCommandCodeLine,
 } from "./format.mjs";
+import { arkPlan, bailianPlan } from "./cloud-plans.mjs";
 import { balanceProviders } from "./provider-balances.mjs";
 import { readRouteCache } from "./cache.mjs";
 
@@ -242,6 +244,20 @@ const USAGE_ROUTES = {
   },
 };
 
+for (const [id, query] of Object.entries({ ark: arkPlan, bailian: bailianPlan })) {
+  USAGE_ROUTES[id] = {
+    id,
+    path: id === "ark" ? "open.volcengineapi.com" : "/cli/api.json",
+    async run(context) {
+      const plan = cloudPlanFor(context.baseUrl);
+      if (plan?.id !== id) throw new Error(`${id} requires an official plan endpoint`);
+      const text = await query(plan);
+      if (!text) throw new Error(`${id} returned no quota`);
+      return usageResult(context, id, text);
+    },
+  };
+}
+
 const balanceRouteByHost = new Map();
 for (const [id, provider] of Object.entries(balanceProviders)) {
   for (const host of provider.hosts) balanceRouteByHost.set(host, id);
@@ -250,7 +266,8 @@ for (const [id, provider] of Object.entries(balanceProviders)) {
     path: provider.path,
     async run(context) {
       const url = new URL(provider.path, context.baseUrl);
-      const data = await requestJson(url.href, { key: context.key, name: id });
+      const auth = provider.rawAuthorization ? { headers: { authorization: context.key } } : { key: context.key };
+      const data = await requestJson(url.href, { ...auth, name: id });
       const text = await provider.format(data, url.hostname);
       if (!text) throw new Error(`${id} returned no balance or quota`);
       return usageResult(context, id, text, data);
@@ -361,8 +378,21 @@ async function usageRouteIds(context) {
 
   // Declared custom routes probe first, in config order.
   const customIds = (await customRoutes()).map((route) => route.id);
+  const cloud = cloudPlanFor(context.baseUrl);
+  if (cloud) return [...new Set([...customIds, cloud.id])];
   const url = URL.canParse(context.baseUrl) ? new URL(context.baseUrl) : null;
   let provider = balanceRouteByHost.get(url?.hostname);
+  if (provider === "glm-plan") {
+    if (/^\/api\/paas(?:\/|$)/.test(url.pathname)) provider = "glm";
+    else if (!/^\/api\/coding(?:\/|$)/.test(url.pathname)) {
+      // The Anthropic endpoint serves both plans and pay-as-you-go accounts.
+      return [...new Set([...customIds, "glm-plan", "glm"])];
+    }
+  }
+  if (provider === "minimax-plan" && url.hostname !== "api.minimax.io" && context.key?.startsWith("sk-api-")) {
+    provider = "minimax";
+  }
+  if (provider === "kimi-code" && !/^\/coding(?:\/|$)/.test(url.pathname)) provider = undefined;
   if (provider === "stepfun" && /^\/step_plan(?:\/|$)/.test(url.pathname)) provider = "stepfun-plan";
   if (provider) return [...new Set([...customIds, provider])];
   const builtinIds = hostIncludes(context.baseUrl, "openrouter.ai")
@@ -384,7 +414,12 @@ export async function orderedUsageRoutes(context) {
   const registry = await routeRegistry();
   const routeIds = await usageRouteIds(context);
   const cached = await cachedUsageRoute(context, registry);
-  if (!cached || !routeIds.includes(cached.route)) return routeIds.map((id) => registry[id]).filter(Boolean);
+  // The GLM Anthropic URL is shared by plans and wallets. A cached wallet from
+  // another key must not shadow the current key's plan on this same URL.
+  const walletFallback = cached?.route === "glm" && routeIds.includes("glm-plan");
+  if (!cached || walletFallback || !routeIds.includes(cached.route)) {
+    return routeIds.map((id) => registry[id]).filter(Boolean);
+  }
   await debugLog({
     source: "route-cache",
     key: usageRouteCacheKey(context.baseUrl),

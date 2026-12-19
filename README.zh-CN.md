@@ -130,8 +130,9 @@ Desktop 将 `providerUsage.outputSpeed` 设为 `true`.
 在 Agent 内查看网关余额和用量. 本节的网关配置也适用于 Claude.
 内置路由包括 Sub2API, One API (包括 OneHub 与 DoneHub), New API, Claude Code Hub,
 OpenRouter 和 Command Code. 具体兼容性取决于网关版本及其开放的用量接口.
-直连 Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, 小米 MiMo 或
-Vercel AI Gateway 时, 按域名查询余额或套餐额度, 具体取决于服务商开放的接口.
+直连 Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, 小米 MiMo,
+Vercel AI Gateway, GLM/Z.AI, MiniMax 或 Kimi Code 时, 自动查询余额或套餐额度.
+阿里百炼和火山方舟的套餐查询需配置[云账号凭据](docs/zh-CN/custom-gateway-routes.md#云账号凭据).
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex
@@ -163,7 +164,8 @@ npx -y @kairyou/agent-tools@latest usage -a codex
     // auto | sub2api | openai-compatible | one-api | one-hub |
     // done-hub | new-api | claude-code-hub | openrouter | commandcode |
     // ollama | deepseek | moonshot | siliconflow | stepfun | stepfun-plan |
-    // mimo | mimo-plan | vercel | <自定义 route id>
+    // mimo | mimo-plan | vercel | glm | glm-plan | minimax | minimax-plan |
+    // kimi-code | bailian | ark | <自定义 route id>
     "preset": "auto", // 自动探测, 也可指定上面列出的协议
     "days": 30,       // 统计最近多少天的消耗
     "outputSpeed": false, // true: 显示估算输出速度 (tok/s)

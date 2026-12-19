@@ -1,7 +1,7 @@
 // Balance endpoints on the provider's own origin, independent of model API paths.
-import { agentConfig } from "./config.mjs";
-import { compactDurationUntil, formatCredits, formatMoney, pickNumber, planName } from "./format.mjs";
-import { quotaPercentage, quotaPercentageDisplay, quotaPercentageSuffix } from "./quota-percentage.mjs";
+import { formatCredits, formatMoney, pickNumber, planName } from "./format.mjs";
+import { countdown, percentWindows } from "./plan-windows.mjs";
+import { glmPlan, kimiPlan, miniMaxPlan } from "./coding-plans.mjs";
 
 function amount(value, currency) {
   if (currency === "USD") return formatMoney(value);
@@ -43,19 +43,6 @@ function vercelCredits(data) {
   if (pass !== undefined) parts.push(`Token Pass ${formatMoney(pass)}`);
   if (spent !== undefined) parts.push(`used ${formatMoney(spent)}`);
   return parts.join(" | ");
-}
-
-function countdown(time) {
-  const remaining = compactDurationUntil(time);
-  return remaining ? ` ⟳\u2009${remaining}` : "";
-}
-
-async function percentWindows(windows) {
-  const display = quotaPercentageDisplay((await agentConfig()).quotaDisplay);
-  return windows.map(({ label, used, reset }, index) => {
-    const suffix = index === windows.length - 1 ? quotaPercentageSuffix(display) : "";
-    return `${label} ${quotaPercentage(used, display, 1)}${suffix}${countdown(reset)}`;
-  }).join(" / ");
 }
 
 async function ollamaBalance(data) {
@@ -147,6 +134,35 @@ async function stepPlan(data) {
 }
 
 export const balanceProviders = {
+  "glm-plan": {
+    hosts: ["open.bigmodel.cn", "api.z.ai"],
+    path: "/api/monitor/usage/quota/limit",
+    rawAuthorization: true,
+    format: glmPlan,
+  },
+  glm: {
+    hosts: [],
+    path: "/api/biz/account/query-customer-account-report",
+    format: (data, host) => data?.success === false ? "" : balance(
+      pickNumber(data?.data, ["availableBalance"]), host === "api.z.ai" ? "USD" : "CNY"
+    ),
+  },
+  "minimax-plan": {
+    hosts: ["api.minimaxi.com", "api.minimax.cn", "api.minimax.io"],
+    path: "/v1/token_plan/remains",
+    format: miniMaxPlan,
+  },
+  minimax: {
+    hosts: [],
+    path: "/account/query_balance",
+    format: (data) => pickNumber(data?.base_resp, ["status_code"]) === 0
+      ? balance(pickNumber(data, ["available_amount"]), "CNY") : "",
+  },
+  "kimi-code": {
+    hosts: ["api.kimi.com", "api.kimi.ai"],
+    path: "/coding/v1/usages",
+    format: kimiPlan,
+  },
   ollama: {
     hosts: ["ollama.com"],
     path: "/api/balance",
