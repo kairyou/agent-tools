@@ -9,13 +9,14 @@ The Antigravity CLI usage footer reads the active Enterprise Gateway from
 
 ## Built-in queries
 
-`providerUsage.preset` defaults to `auto`. Usage selects the query by host and path. `quotaDisplay` controls all quota percentages.
+`providerUsage.preset` defaults to `auto`. Usage selects the query by host and path. `quotaDisplay` controls percentages rendered by Agent Tools.
+Copilot CLI uses its native plan display. Toggle `quota` in `/statusline`.
 
 - Ollama Cloud shows included spend and purchased credits separately.
 - OpenCode Go shows 5h, 7d and monthly limits for `/zen/go` and `/inference/go` endpoints.
 - OpenRouter shows account credits, key limits and the daily free request count when available.
 - Unlimited New API keys can show wallet and subscription balances if the relay allows account queries.
-- GLM Coding Plan shows booster credits when available on `open.bigmodel.cn`.
+- GLM Coding Plan checks team projects when the key returns no personal quota. Personal plans on `open.bigmodel.cn` also show booster credits when available.
 - GLM/Z.AI queries the plan on `/api/coding` and the balance on `/api/paas`. The shared Anthropic endpoint tries the plan first.
 - MiniMax queries plan limits by model. Chinese `sk-api-` keys select the account balance.
 - Kimi Code uses `/coding` or `/coding/v1` for plan limits and extra credits. Moonshot API keys select the account balance.
@@ -72,6 +73,20 @@ If you omit a provider, usage reads its standard environment variables.
 - Tencent Cloud Token Plan Enterprise (`/plan`) — `TENCENTCLOUD_SECRET_ID` and `TENCENTCLOUD_SECRET_KEY` with `DescribeTokenPlanList` and `DescribeTokenPlan` permissions.
 
 ## Declare a route
+
+For a JSON balance endpoint, add an entry to `providerUsage.routes`. The request uses GET and the model key as a Bearer token on the same origin.
+
+```jsonc
+{
+  "providerUsage": {
+    "routes": [
+      { "baseUrl": "https://relay.example.com", "path": "/api/balance", "field": "data.cents", "scale": 100, "currency": "USD" }
+    ]
+  }
+}
+```
+
+`field` selects a number by dotted path. The displayed amount is divided by `scale` (default `1`). `currency` accepts `USD` (default) or `CNY`.
 
 Write a route module and list it in `providerUsage.routes` (paths resolve against
 `~/.agent-tools`). Declared routes are probed first; setting `"preset"` to a route

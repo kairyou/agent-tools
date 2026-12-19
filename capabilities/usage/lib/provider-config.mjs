@@ -55,14 +55,30 @@ function providerConfig() {
   return cachedConfig;
 }
 
-export function gatewayAccount({ baseUrl, key }) {
-  const accounts = providerConfig().accounts;
-  if (!Array.isArray(accounts) || !URL.canParse(baseUrl)) return;
+export function gatewayRoot(baseUrl) {
+  if (typeof baseUrl !== "string" || !URL.canParse(baseUrl)) return;
   const url = new URL(baseUrl);
   if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) return;
-  const root = serviceRoot(url.href);
-  const matches = accounts.filter((entry) => typeof entry?.baseUrl === "string" &&
-    URL.canParse(entry.baseUrl) && serviceRoot(new URL(entry.baseUrl).href) === root);
+  return serviceRoot(url.href);
+}
+
+// Changing a balance field or its scale must invalidate both the old amount
+// and any negative probe result for this gateway.
+export function balanceRouteScope(baseUrl) {
+  const routes = providerConfig().routes;
+  if (!Array.isArray(routes)) return;
+  const root = gatewayRoot(baseUrl);
+  if (!root) return;
+  const matches = routes.filter((route) => gatewayRoot(route?.baseUrl) === root);
+  if (matches.length) return matches;
+}
+
+export function gatewayAccount({ baseUrl, key }) {
+  const accounts = providerConfig().accounts;
+  if (!Array.isArray(accounts)) return;
+  const root = gatewayRoot(baseUrl);
+  if (!root) return;
+  const matches = accounts.filter((entry) => gatewayRoot(entry?.baseUrl) === root);
   const account = matches.find((entry) => key && credentialValue(entry.apiKey) === key) ??
     matches.find((entry) => entry.apiKey === undefined);
   if (!account || !["sub2api", "new-api", "aihubmix"].includes(account.type)) return;

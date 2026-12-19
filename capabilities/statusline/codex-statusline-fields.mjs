@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { basename, isAbsolute } from "node:path";
 import { promisify } from "node:util";
-import { compactDurationUntil } from "../usage/lib/format.mjs";
+import { compactDurationUntil } from "../usage/lib/countdown.mjs";
 import { quotaPercentage, quotaPercentageSuffix } from "../usage/lib/quota-percentage.mjs";
 
 const runGit = promisify(execFile);

@@ -2,7 +2,11 @@
 // challenge some NewAPI deployments serve before the real response.
 
 import { createContext, runInContext } from "node:vm";
-import { debugLog } from "./config.mjs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { CACHE_DIR, debugLog, REFRESH_INTERVAL_MS } from "./config.mjs";
+import { readJsonCache, updateJsonCache } from "./cache.mjs";
+import { usageProbe } from "./cache-policy.mjs";
 
 // No user waits on this request: the hook reads a snapshot and refreshes in a
 // detached process, and skill/CLI queries are explicit. Custom routes can pass
@@ -128,20 +132,61 @@ function mergeSetCookiePairs(cookieHeader, setCookieHeaders) {
   return merged;
 }
 
+// Auxiliary requests (credits, booster packs, etc.) can be throttled even
+// when the main query succeeds. Share the pause by account and endpoint.
+const LIMIT_FILE = join(CACHE_DIR, "usage-rate-limits.json");
+
+function retryTime(header, failures, now) {
+  const seconds = /^\d+$/.test(header) ? Number(header) : undefined;
+  const until = seconds === undefined ? Date.parse(header) : now + seconds * 1000;
+  if (Number.isFinite(until) && until > now) return until;
+  // Start at one automatic refresh, doubling up to 16 minutes.
+  return now + REFRESH_INTERVAL_MS * 2 ** Math.min(4, failures - 1);
+}
+
+async function fetchUsage(url, options) {
+  const { origin, pathname } = new URL(url);
+  const account = usageProbe.getStore()?.account ?? "";
+  const id = createHash("sha256").update(account + origin + pathname).digest("hex");
+  const prior = (await readJsonCache(LIMIT_FILE, "items")).items[id];
+  const limited = (retryAt) => Object.assign(new Error("Usage request rate limited"), { status: 429, retryAt });
+  if (prior?.until > Date.now()) throw limited(prior.until);
+  const response = await fetch(url, options);
+  if (response.status === 429) {
+    await response.body?.cancel().catch(() => {});
+    const now = Date.now();
+    const failures = (prior?.failures || 0) + 1;
+    const until = retryTime(response.headers.get("retry-after"), failures, now);
+    await updateJsonCache(LIMIT_FILE, "items", "rate-limit", (items) => {
+      if (!(items[id]?.until > until)) items[id] = { until, failures, updatedAt: new Date(now).toISOString() };
+    });
+    throw limited(until);
+  }
+  if (prior) {
+    await updateJsonCache(LIMIT_FILE, "items", "rate-limit", (items) => {
+      if (items[id]?.until === prior.until) delete items[id];
+    });
+  }
+  return response;
+}
+
 // Keep temporary tokens and signed request details out of relay debug logs and snapshots.
 export async function requestPrivateJson(url, { headers, body, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS }) {
   let response;
   try {
-    response = await fetch(url.href, {
+    response = await fetchUsage(url.href, {
       method: body === undefined ? "GET" : "POST", headers, body,
       redirect: "error", signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
+    if (error?.status === 429) throw error;
     // Header validation errors can include the entire Authorization or session token.
     const reason = error?.name === "TimeoutError" ? "timed out" : "failed";
     throw new Error(`${url.host} request ${reason}`);
   }
-  if (!response.ok) throw new Error(`${url.host} returned HTTP ${response.status}`);
+  if (!response.ok) {
+    throw Object.assign(new Error(`${url.host} returned HTTP ${response.status}`), { status: response.status });
+  }
   try {
     return await response.json();
   } catch {
@@ -153,9 +198,7 @@ export async function requestJson(url, options = {}) {
   const { key = "", headers = {}, name = "usage", timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = options;
   let cookieHeader = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
-    const response = await fetch(url, {
+    const response = await fetchUsage(url, {
       headers: {
         accept: "application/json",
         ...(key ? { authorization: `Bearer ${key}` } : {}),
@@ -163,7 +206,7 @@ export async function requestJson(url, options = {}) {
         ...(cookieHeader ? { cookie: cookieHeader } : {}),
         ...headers,
       },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     try {
@@ -203,8 +246,9 @@ export async function requestJson(url, options = {}) {
       }
 
       return json;
-    } finally {
-      clearTimeout(timeout);
+    } catch (error) {
+      if (error instanceof Error) error.status = response.status;
+      throw error;
     }
   }
   throw new Error(`${name} unavailable`);

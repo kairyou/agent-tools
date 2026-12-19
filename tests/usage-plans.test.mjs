@@ -48,6 +48,33 @@ test("GLM uses raw authorization for plan quotas and Bearer for pay-as-you-go ba
   assert.deepEqual(routes.map((r) => r.id), ["glm-plan", "glm"]);
 });
 
+test("GLM discovers only team projects and reuses the matching scope for that key", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (raw, { headers }) => {
+    const url = new URL(raw);
+    calls.push([url.pathname, headers.authorization, headers["bigmodel-project"]]);
+    if (url.pathname.endsWith("getCustomerInfo")) return Response.json({ data: { organizations: [
+      { organizationId: "org", projects: [{ projectType: 1, projectId: "personal" },
+        { projectType: 2, projectId: "first" }, { projectType: "2", projectId: "active" }] },
+    ] } });
+    if (headers.authorization === "invalid") return Response.json({ code: 1000, success: false });
+    if (headers["bigmodel-project"] === "first") return new Response(null, { status: 403 });
+    if (url.search === "?type=2" && headers["bigmodel-organization"] === "org" && headers["bigmodel-project"] === "active") {
+      return Response.json({ data: { limits: [{ type: "CREDIT_LIMIT", unit: 3, percentage: 41 }] } });
+    }
+    return Response.json({ data: { limits: [] } });
+  });
+  const base = "https://open.bigmodel.cn/api/coding/paas/v4";
+  assert.equal(await query(base, "team-key"), "5h 59% left");
+  assert.equal(await query(base, "team-key"), "5h 59% left");
+  assert.deepEqual(calls.map((call) => call[2]), [undefined, undefined, "first", "active", undefined, "active"]);
+  assert.equal(await query(base, "another-key"), "5h 59% left");
+  assert.equal(calls.filter(([path]) => path.endsWith("getCustomerInfo")).length, 2);
+  await assert.rejects(query(base, "invalid"), /no balance or quota/);
+  assert.equal(calls.length, 11);
+  assert.doesNotMatch(readFileSync(join(home, "cache/glm-teams.json"), "utf8"), /team-key|another-key/);
+});
+
 test("MiniMax separates model buckets, skips unlimited windows and honors exhausted status", async (t) => {
   let response = { base_resp: { status_code: 0 }, model_remains: [
     { model_name: "video", current_interval_status: 2, current_interval_remaining_percent: 90 },

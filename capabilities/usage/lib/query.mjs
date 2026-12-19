@@ -10,8 +10,9 @@ import {
   rememberRefreshState,
 } from "./cache.mjs";
 import { orderedUsageRoutes } from "./routes.mjs";
+import { renderCountdowns } from "./countdown.mjs";
 import { normalizeUsageContext } from "./context.mjs";
-import { usageAccountCacheKey } from "./cache-policy.mjs";
+import { usageAccountCacheKey, usageProbe } from "./cache-policy.mjs";
 
 async function probeUsage(context, { agent = "external", mode = "hook", rememberSnapshot = false }) {
   await debugLog({
@@ -34,29 +35,41 @@ async function probeUsage(context, { agent = "external", mode = "hook", remember
   }
 
   let lastError;
+  let unsupported = true;
+  const policy = { account: usageAccountCacheKey(context), rememberSnapshot };
   for (const route of await orderedUsageRoutes(context)) {
     try {
-      const result = await route.run(context);
+      const result = await usageProbe.run(policy, () => route.run(context));
       await rememberUsageRoute(context, route, result);
-      if (rememberSnapshot) {
-        await rememberUsageSnapshot(context, result);
-        await rememberRefreshState(context, {
-          lastSuccessAt: new Date().toISOString(),
-          lastError: "",
-        });
-      }
-      return result;
-    } catch (error) {
+      if (!rememberSnapshot) return result;
+      const text = renderCountdowns(result.text);
+      const template = text === result.text ? undefined : result.text;
+      const rendered = { ...result, text };
+      await rememberUsageSnapshot(context, rendered, template);
+      await rememberRefreshState(context, {
+        lastSuccessAt: new Date().toISOString(),
+        lastError: "",
+        retryAt: undefined,
+      });
+      return rendered;
+    } catch (cause) {
+      const error = cause instanceof Error ? cause : new Error(`Usage route ${route.id} failed`);
       lastError = error;
+      if (![404, 405, 410].includes(error.status)) unsupported = false;
       await debugLog({ route: route.id, path: route.path, error: error.message });
+      if (error.status === 429) break;
     }
   }
 
   if (lastError) {
     if (rememberSnapshot) {
+      // A missing route is unlikely to appear before a gateway upgrade. A
+      // reachability failure merits a shorter pause. Manual queries bypass both.
+      const pause = unsupported ? 6 * 60 * 60_000 : 5 * 60_000;
       await rememberRefreshState(context, {
         lastFailureAt: new Date().toISOString(),
         lastError: lastError.message,
+        retryAt: lastError.retryAt ?? Date.now() + pause,
       });
     }
     throw lastError;
@@ -122,7 +135,9 @@ async function refreshUsage(context, options, snapshotVersion) {
         return { result: { ...cached, cached: true }, fromSnapshot: true };
       }
     }
-    if (!options.force && !(await canRefreshUsage(context, REFRESH_INTERVAL_MS))) return null;
+    if (!options.force && !(await canRefreshUsage(context, REFRESH_INTERVAL_MS))) {
+      return { result: { skipped: true, text: "" } };
+    }
     await rememberRefreshState(context, { lastStartedAt: new Date().toISOString() });
     return { result: await probeUsage(context, options) };
   } finally {

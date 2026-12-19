@@ -6,13 +6,14 @@ Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启�
 
 ## 内置查询
 
-`providerUsage.preset` 默认为 `auto`, 按域名和路径选择接口. 额度百分比统一遵循 `quotaDisplay`.
+`providerUsage.preset` 默认为 `auto`, 按域名和路径选择接口. Agent Tools 渲染的额度百分比遵循 `quotaDisplay`.
+Copilot CLI 使用原生订阅用量, 可在 `/statusline` 中切换 `quota`.
 
 - Ollama Cloud 分开显示套餐消耗和另购余额.
 - OpenCode Go 的 `/zen/go` 和 `/inference/go` 端点显示 5h, 7d 和月度额度.
 - OpenRouter 按接口返回值显示账户余额, Key 限额和每日免费请求次数.
 - New API 的无限额 Key 在网关允许查询账户额度时显示钱包余额和套餐余量.
-- 智谱 GLM Coding Plan 在 `open.bigmodel.cn` 返回加油包余量时一并显示.
+- GLM Coding Plan 在 Key 未返回个人额度时自动查询团队项目. `open.bigmodel.cn` 的个人套餐可同时显示加油包余量.
 - GLM/Z.AI 的 `/api/coding` 查询套餐, `/api/paas` 查询余额, 共用的 Anthropic 端点优先查询套餐.
 - MiniMax 按模型查询套餐额度, 国内站的 `sk-api-` 密钥查询余额.
 - Kimi Code 的 `/coding` 和 `/coding/v1` 查询套餐和加油包余额, Moonshot API 查询账户余额.
@@ -69,6 +70,20 @@ Sub2API 用登录 JWT, New API 用访问令牌和用户 ID, AiHubMix 用管理�
 - 腾讯云 Token Plan 企业版 (`/plan`) — `TENCENTCLOUD_SECRET_ID` 和 `TENCENTCLOUD_SECRET_KEY`, 需要 `DescribeTokenPlanList` 和 `DescribeTokenPlan` 权限.
 
 ## 声明路由
+
+余额接口返回 JSON 时, 可直接在 `providerUsage.routes` 中配置. 查询使用同源 GET 请求, 以模型密钥作为 Bearer 令牌.
+
+```jsonc
+{
+  "providerUsage": {
+    "routes": [
+      { "baseUrl": "https://relay.example.com", "path": "/api/balance", "field": "data.cents", "scale": 100, "currency": "USD" }
+    ]
+  }
+}
+```
+
+`field` 用点号分隔嵌套字段. 余额为该字段的值除以 `scale` (默认 `1`). `currency` 支持 `USD` (默认) 或 `CNY`.
 
 编写路由模块, 并在 `providerUsage.routes` 里声明(相对 `~/.agent-tools` 解析). 声明的路由优先探测; `"preset"` 填路由 id 可直接选中.
 

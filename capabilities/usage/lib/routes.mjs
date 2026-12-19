@@ -3,10 +3,10 @@
 import { readdir } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { requestJson } from "./http.mjs";
-import { gatewayAccount } from "./provider-config.mjs";
+import { requestJson, requestPrivateJson } from "./http.mjs";
+import { gatewayAccount, gatewayRoot } from "./provider-config.mjs";
 import { accountRoutes, withAccountBalance } from "./gateway-account.mjs";
-import { planQueries, glmBooster } from "./plan-queries.mjs";
+import { planQueries } from "./plan-queries.mjs";
 import {
   AGENT_TOOLS_HOME,
   agentConfig,
@@ -26,6 +26,7 @@ import {
 } from "./urls.mjs";
 import {
   pickNumber,
+  formatMoney,
   usageRoot,
   hasV1UsageFields,
   formatQuota,
@@ -275,13 +276,9 @@ for (const [id, provider] of Object.entries(balanceProviders)) {
     path: provider.path,
     async run(context) {
       const url = new URL(provider.path, context.baseUrl);
-      const auth = provider.rawAuthorization ? { headers: { authorization: context.key } } : { key: context.key };
-      const data = await requestJson(url.href, { ...auth, name: id });
-      let text = await provider.format(data, url.hostname);
+      const data = await requestJson(url.href, { key: context.key, name: id });
+      const text = await provider.format(data, url.hostname);
       if (!text) throw new Error(`${id} returned no balance or quota`);
-      if (id === "glm-plan" && url.origin === "https://open.bigmodel.cn") {
-        text += await glmBooster(url, context.key);
-      }
       return usageResult(context, id, text, data);
     },
   };
@@ -326,9 +323,33 @@ async function loadRouteModule(file, spec) {
       },
     };
   } catch (error) {
-    await debugLog({ source: "custom-route", file, error: error.message });
+    await debugLog({ source: "custom-route", file, error: error?.message });
     return null;
   }
+}
+
+// Simple GET routes use the model key only on the configured gateway origin.
+function balanceRoute({ baseUrl, path, field, scale = 1, currency = "USD" }, index) {
+  const root = gatewayRoot(baseUrl);
+  if (!root || typeof path !== "string" || !path.startsWith("/") || !URL.canParse(path, root)) return;
+  const url = new URL(path, root);
+  if (url.origin !== new URL(root).origin || url.username || url.password || url.hash) return;
+  if (typeof field !== "string" || !field || !Number.isFinite(scale) || scale <= 0) return;
+  const symbol = { USD: "$", CNY: "¥" }[currency];
+  if (typeof symbol !== "string") return;
+  const keys = field.split(".");
+  const leaf = keys.pop();
+  const id = `balance-${index}`;
+  return {
+    id, path: url.pathname, root,
+    async run(context) {
+      const data = await requestPrivateJson(url, { headers: { authorization: `Bearer ${context.key}`, accept: "application/json" } });
+      const parent = keys.reduce((obj, key) => obj != null && Object.hasOwn(obj, key) ? obj[key] : undefined, data);
+      const value = pickNumber(parent, [leaf]);
+      if (value === undefined || data?.success === false) throw new Error("No balance at configured field");
+      return usageResult(context, id, `balance ${formatMoney(value / scale, symbol)}`);
+    },
+  };
 }
 
 async function loadCustomRoutes() {
@@ -337,7 +358,12 @@ async function loadCustomRoutes() {
   // config-declared routes probe first, in config order.
   const config = await agentConfig();
   const specs = Array.isArray(config.routes) ? config.routes : [];
-  for (const spec of specs) {
+  for (const [index, spec] of specs.entries()) {
+    if (spec && typeof spec === "object") {
+      const route = balanceRoute(spec, index);
+      if (route) routes.push(route);
+      continue;
+    }
     if (typeof spec !== "string" || !spec.trim()) continue;
     const file = isAbsolute(spec) ? spec : join(AGENT_TOOLS_HOME, spec);
     const route = await loadRouteModule(file, spec);
@@ -362,15 +388,9 @@ async function loadCustomRoutes() {
   return routes;
 }
 
-async function routeRegistry() {
-  const registry = { ...USAGE_ROUTES };
-  for (const route of await customRoutes()) registry[route.id] = route;
-  return registry;
-}
-
 // Presets primarily select API-key usage protocols. Brand aliases map to a
 // shared protocol when the upstream gateway exposes the same endpoints.
-async function usageRouteIds(context, account) {
+async function usageRouteIds(context, account, customIds) {
   const preset = await usagePreset();
   const routes = {
     "sub2api": ["v1-usage"],
@@ -383,13 +403,12 @@ async function usageRouteIds(context, account) {
     "claude-code-hub": ["claude-code-hub"],
     "commandcode": ["commandcode"],
   };
-  if (routes[preset]) return routes[preset];
+  if (Object.hasOwn(routes, preset)) return routes[preset];
 
   // A preset naming a registered route id (built-in or custom) selects it.
-  if (preset !== "auto") return (await routeRegistry())[preset] ? [preset] : [];
+  if (preset !== "auto") return [preset];
 
   // Declared custom routes probe first, in config order.
-  const customIds = (await customRoutes()).map((route) => route.id);
   const cloud = cloudPlanFor(context.baseUrl);
   if (cloud) return [...new Set([...customIds, cloud.id])];
   const url = URL.canParse(context.baseUrl) ? new URL(context.baseUrl) : null;
@@ -427,19 +446,24 @@ async function cachedUsageRoute(context, registry) {
 }
 
 export async function orderedUsageRoutes(context) {
-  const registry = await routeRegistry();
+  const root = gatewayRoot(context.baseUrl);
+  const custom = (await customRoutes()).filter((route) => !route.root || route.root === root);
+  const registry = { __proto__: null, ...USAGE_ROUTES };
+  for (const route of custom) registry[route.id] = route;
   const account = gatewayAccount(context);
-  const routeIds = await usageRouteIds(context, account);
+  const routeIds = await usageRouteIds(context, account, custom.map((route) => route.id));
   if (account) {
     const id = accountRoutes[account.type];
     if (registry[id] === USAGE_ROUTES[id]) registry[id] = withAccountBalance(registry[id], account);
   }
+  const selected = routeIds.map((id) => registry[id]).filter(Boolean);
+  if (selected.length < 2 || selected.some((route) => route.root)) return selected;
   const cached = await cachedUsageRoute(context, registry);
   // The GLM Anthropic URL is shared by plans and wallets. A cached wallet from
   // another key must not shadow the current key's plan on this same URL.
   const walletFallback = cached?.route === "glm" && routeIds.includes("glm-plan");
   if (!cached || walletFallback || !routeIds.includes(cached.route)) {
-    return routeIds.map((id) => registry[id]).filter(Boolean);
+    return selected;
   }
   await debugLog({
     source: "route-cache",

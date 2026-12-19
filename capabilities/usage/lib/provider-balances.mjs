@@ -1,7 +1,7 @@
 // Balance endpoints on the provider's own origin, independent of model API paths.
 import { formatCredits, formatMoney, pickNumber, planName } from "./format.mjs";
 import { countdown, percentWindows } from "./plan-windows.mjs";
-import { glmPlan, kimiPlan, miniMaxPlan } from "./coding-plans.mjs";
+import { kimiPlan, miniMaxPlan } from "./coding-plans.mjs";
 
 function amount(value, currency) {
   if (currency === "USD") return formatMoney(value);
@@ -134,12 +134,6 @@ async function stepPlan(data) {
 }
 
 export const balanceProviders = {
-  "glm-plan": {
-    hosts: ["open.bigmodel.cn", "api.z.ai"],
-    path: "/api/monitor/usage/quota/limit",
-    rawAuthorization: true,
-    format: glmPlan,
-  },
   glm: {
     hosts: [],
     path: "/api/biz/account/query-customer-account-report",

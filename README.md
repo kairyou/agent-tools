@@ -150,7 +150,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **ZCode** — the desktop footer shows gateway usage and optional `tok/s`.
 - **DeepSeek Harness** — shows gateway usage in the footer or on demand with `/at-usage`.
 - **Paseo** — enable plugins, then start or reload a Claude or Codex session. Usage appears above the input (click for details).
-- **Copilot CLI** — adds gateway usage and optional `tok/s` alongside its built-in footer items.
+- **Copilot CLI** — shows native plan usage or gateway usage in the footer, with optional `tok/s`.
 - **Qwen Code** — shows gateway usage for models with a unique display name in user settings. The footer can also show `tok/s`.
 - **Grok Build** — shows gateway usage and optional `tok/s` in the footer.
 - **Antigravity CLI** — shows gateway usage or Google account quota in the footer.
@@ -207,7 +207,7 @@ today's and the last 30 days' API spend. Reset countdowns require gateway timing
 
 ##### Custom gateway routes
 
-Gateways not covered by the built-in probes can use a custom route. See
+For other gateways, set the balance endpoint and field in `config.jsonc` or add a module. See
 [Custom gateway routes](docs/en/custom-gateway-routes.md).
 
 ### Vision (cross-model image understanding)

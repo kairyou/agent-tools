@@ -14,12 +14,13 @@ import {
 } from "./config.mjs";
 import { usageRouteCacheKey } from "./urls.mjs";
 import { isUsageAccountCacheKey, retainedCacheEntries, usageAccountCacheKey } from "./cache-policy.mjs";
+import { visibleSnapshot } from "./countdown.mjs";
 
 const CACHE_VERSION = 1;
 const WRITE_LOCK_PATH = join(CACHE_DIR, "usage-cache-write.lock");
 
 // Route keys identify gateways; quota and refresh keys identify accounts.
-async function readJsonCache(path, field) {
+export async function readJsonCache(path, field) {
   try {
     const raw = await readTextIfExists(path);
     let entries = raw.trim() ? JSON.parse(raw)?.[field] : null;
@@ -88,15 +89,16 @@ export async function readUsageSnapshot(context) {
 export async function readUsageSnapshotByKey(key) {
   if (!isUsageAccountCacheKey(key)) return null;
   const cache = await readJsonCache(SNAPSHOT_PATH, "items");
-  return cache.items[key] || null;
+  return visibleSnapshot(cache.items[key]);
 }
 
-export async function rememberUsageSnapshot(context, result) {
+export async function rememberUsageSnapshot(context, result, template) {
   const key = usageAccountCacheKey(context);
   if (!key || !result?.text) return;
   await updateJsonCache(SNAPSHOT_PATH, "items", "snapshot-cache", (items) => {
     items[key] = {
       text: result.text,
+      template,
       source: result.source,
       baseUrl: context.baseUrl,
       updatedAt: new Date().toISOString(),
@@ -118,6 +120,7 @@ export async function canRefreshUsage(context, minIntervalMs) {
   if (minIntervalMs <= 0) return true;
   const state = await readJsonCache(REFRESH_STATE_PATH, "items");
   const item = state.items[key] || {};
+  if (item.retryAt > Date.now()) return false;
   const latest = Math.max(
     ...[item.lastStartedAt, item.lastSuccessAt, item.lastFailureAt]
       .map((value) => Date.parse(value || ""))

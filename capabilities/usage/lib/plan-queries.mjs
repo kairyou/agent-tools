@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { CACHE_DIR } from "./config.mjs";
+import { readJsonCache, updateJsonCache } from "./cache.mjs";
+import { usageAccountCacheKey } from "./cache-policy.mjs";
+import { glmPlan } from "./coding-plans.mjs";
 import { formatCredits, formatMoney, pickNumber, usageRoot } from "./format.mjs";
 import { requestPrivateJson } from "./http.mjs";
 import { percentWindows } from "./plan-windows.mjs";
@@ -9,7 +14,70 @@ function get(url, key, headers = {}) {
   });
 }
 
-export async function glmBooster(url, key) {
+const GLM_TEAMS = join(CACHE_DIR, "glm-teams.json");
+
+async function glmProjects(url, headers) {
+  const customer = await requestPrivateJson(new URL("/api/biz/customer/getCustomerInfo", url), { headers });
+  const organizations = customer?.data?.organizations;
+  if (customer?.success === false || !Array.isArray(organizations)) return [];
+  const teams = new Map();
+  for (const organization of organizations) {
+    const org = String(organization?.organizationId ?? "").trim();
+    if (!org || !Array.isArray(organization.projects)) continue;
+    for (const entry of organization.projects) {
+      const project = String(entry?.projectId ?? "").trim();
+      if (project && Number(entry.projectType) === 2) teams.set(JSON.stringify([org, project]), { org, project });
+    }
+  }
+  return teams.values();
+}
+
+async function glmQuota(url, key) {
+  const headers = { authorization: key, accept: "application/json" };
+  const personal = await requestPrivateJson(url, { headers });
+  const code = Number(personal?.error?.code ?? personal?.code);
+  if (code >= 1000 && code <= 1005) return "";
+  const text = await glmPlan(personal);
+  if (text) return url.hostname === "open.bigmodel.cn" ? text + await glmBooster(url, key) : text;
+
+  const account = usageAccountCacheKey({ baseUrl: url.origin, key });
+  const cached = (await readJsonCache(GLM_TEAMS, "items")).items[account];
+  const teamUrl = new URL("?type=2", url);
+  async function teamQuota({ org, project }) {
+    try {
+      const data = await requestPrivateJson(teamUrl, {
+        headers: { ...headers, "bigmodel-organization": org, "bigmodel-project": project },
+      });
+      return glmPlan(data);
+    } catch (error) {
+      // Losing access to a project doesn't invalidate the key for other teams.
+      if (error.status !== 403 && error.status !== 404) throw error;
+      return "";
+    }
+  }
+  // The same key normally belongs to one project. Recheck membership after
+  // half an hour or when that project no longer reports any windows.
+  const recent = cached && Date.now() - Date.parse(cached.updatedAt) < 30 * 60_000;
+  if (recent) {
+    const quota = await teamQuota(cached);
+    if (quota) return quota;
+  }
+  // Bound discovery for keys belonging to large organizations.
+  let tried = 0;
+  for (const team of await glmProjects(url, headers)) {
+    if (recent && team.org === cached.org && team.project === cached.project) continue;
+    if (++tried > 3) break;
+    const quota = await teamQuota(team);
+    if (!quota) continue;
+    await updateJsonCache(GLM_TEAMS, "items", "glm-team", (items) => {
+      items[account] = { ...team, updatedAt: new Date().toISOString() };
+    });
+    return quota;
+  }
+  return "";
+}
+
+async function glmBooster(url, key) {
   // Only the mainland GLM console reports booster packs. An unavailable
   // add-on must not delay the main quota beyond a short secondary query.
   const endpoint = new URL("/api/biz/boosterPack/usage/remaining", url);
@@ -138,6 +206,9 @@ async function synthetic(url, key) {
 }
 
 export const planQueries = {
+  "glm-plan": {
+    hosts: ["open.bigmodel.cn", "api.z.ai"], path: "/api/monitor/usage/quota/limit", query: glmQuota,
+  },
   "opencode-go": { hosts: [], path: "/zen/go/v1/usage", query: openCodeGo },
   modelscope: {
     hosts: ["api-inference.modelscope.cn", "api-inference.modelscope.ai"],

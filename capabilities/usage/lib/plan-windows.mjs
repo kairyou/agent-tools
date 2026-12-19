@@ -1,5 +1,6 @@
 import { agentConfig } from "./config.mjs";
-import { compactDurationUntil, planName } from "./format.mjs";
+import { compactDurationUntil } from "./countdown.mjs";
+import { planName } from "./format.mjs";
 import { quotaPercentage, quotaPercentageDisplay, quotaPercentageSuffix } from "./quota-percentage.mjs";
 
 export function countdown(time) {

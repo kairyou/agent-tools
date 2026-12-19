@@ -2045,10 +2045,12 @@ function runCommandStatusline(agent, opts) {
   // `/statusline delete` in Antigravity leaves an object without a command.
   const occupied = agent === "agy" ? Boolean(current?.command?.trim?.()) : current !== undefined;
   console.log(`${agent} usage: ${file}`);
-  if (opts.uninstall ? !ownsStatusline : occupied) {
-    if (!opts.uninstall && !ownsStatusline) console.log("  Kept existing status line.");
+  const editCommand = opts.uninstall ? ownsStatusline : !occupied;
+  if (!opts.uninstall && occupied && !ownsStatusline) {
+    console.log("  Kept existing status line.");
     return;
   }
+  if (!editCommand && agent !== "copilot") return;
 
   const original = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "{}\n";
   const formattingOptions = { insertSpaces: true, tabSize: 2, eol: original.includes("\r\n") ? "\r\n" : "\n" };
@@ -2056,9 +2058,35 @@ function runCommandStatusline(agent, opts) {
   const desired = opts.uninstall ? undefined : agent === "agy" ?
     { type: "command", command, stack_with_default: true } :
     { type: "command", command, refreshInterval: COMMAND_STATUSLINE_REFRESH_SECONDS };
-  const updated = applyEdits(original, modify(original, segments, desired, { formattingOptions }));
-  writeText(file, updated, opts.dryRun);
-  if (!opts.uninstall && !opts.dryRun) console.log("  Restart the CLI to see gateway usage in the footer.");
+  let updated = original;
+  const set = (keys, value) => {
+    updated = applyEdits(updated, modify(updated, keys, value, { formattingOptions }));
+  };
+  if (editCommand) set(segments, desired);
+
+  // Copilot knows the active subscription and hides its own quota for BYOK models.
+  let changedState;
+  if (agent === "copilot") {
+    const state = readInstallState();
+    const key = `copilot-quota:${skillManifestKey(file)}`;
+    const saved = state.artifacts[key];
+    const footer = config.footer;
+    const hasFooter = footer && typeof footer === "object" && !Array.isArray(footer);
+    if (!opts.uninstall && (footer === undefined || (hasFooter && footer.showQuota === undefined))) {
+      set(["footer", "showQuota"], true);
+      state.artifacts[key] = { kind: "copilot-quota", createdFooter: footer === undefined };
+    } else if (opts.uninstall && saved) {
+      if (footer?.showQuota === true) {
+        const removeFooter = saved.createdFooter && Object.keys(footer).length === 1;
+        set(removeFooter ? ["footer"] : ["footer", "showQuota"], undefined);
+      }
+      delete state.artifacts[key];
+    }
+    if (state.artifacts[key] !== saved) changedState = state;
+  }
+  if (updated !== original) writeText(file, updated, opts.dryRun);
+  if (changedState && !opts.dryRun) writeInstallState(changedState);
+  if (updated !== original && !opts.uninstall && !opts.dryRun) console.log("  Restart the CLI to see usage in the footer.");
 }
 
 function runGrokUsage(opts) {

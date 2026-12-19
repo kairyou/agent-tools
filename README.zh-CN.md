@@ -146,7 +146,7 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 - **ZCode** — 桌面版底栏显示网关用量, 可选显示 `tok/s`.
 - **DeepSeek Harness** — 底栏显示网关用量, 也可用 `/at-usage` 查询.
 - **Paseo** — 启用插件后, 新开或重载 Claude / Codex 会话. 用量显示在输入框上方 (点击可看详情).
-- **Copilot CLI** — 在原生底栏项旁显示网关用量, 可选显示 `tok/s`.
+- **Copilot CLI** — 底栏显示原生订阅用量或网关用量, 可选显示 `tok/s`.
 - **Qwen Code** — 按用户设置中唯一的模型显示名匹配网关用量, 底栏也可显示 `tok/s`.
 - **Grok Build** — 底栏显示网关用量, 可选显示 `tok/s`.
 - **Antigravity CLI** — 底栏显示网关用量或 Google 账号额度.
@@ -201,7 +201,7 @@ balance $362 | today $61.7 | 30d $566
 
 ##### 自定义网关路由
 
-内置探测覆盖不到的网关可以通过自定义路由接入, 详见
+其他网关可在 `config.jsonc` 中指定余额接口和字段, 或编写路由模块, 详见
 [自定义网关路由](docs/zh-CN/custom-gateway-routes.md).
 
 ### Vision(跨模型识图)

@@ -213,6 +213,83 @@ test("Codex usage CLI can query with a read-only cache and falls back only to th
   assert.match(readFileSync(snapshot, "utf8"), /balance \$7\.0/);
 });
 
+test("automatic probes pause after missing routes and recover immediately on a manual success", async (t) => {
+  const { queryCachedProviderUsage } = await import("../dist/usage/core.mjs");
+  const context = { baseUrl: "https://probe.example/v1", key: "probe-key" };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response("missing", { status: 404 }));
+  assert.equal(await queryCachedProviderUsage(context), "");
+  assert.equal(fetch.mock.callCount(), 4);
+  t.mock.timers.tick(60 * 60_000);
+  assert.equal(await queryCachedProviderUsage(context), "");
+  assert.equal(fetch.mock.callCount(), 4);
+  fetch.mock.mockImplementation(async () => Response.json({ balance: 5 }));
+  assert.equal(await queryCachedProviderUsage(context, { force: true }), "balance $5");
+  t.mock.timers.tick(61_000);
+  assert.equal(await queryCachedProviderUsage(context), "balance $5");
+  assert.equal(fetch.mock.callCount(), 6);
+});
+
+test("a rate-limited key does not block another account on the same gateway", async (t) => {
+  const { queryProviderUsage } = await import("../dist/usage/core.mjs");
+  const baseUrl = "https://shared-limit.example/v1";
+  const limited = { baseUrl, key: "limited" };
+  const fetch = t.mock.method(globalThis, "fetch", async (_, { headers }) => {
+    if (headers.authorization === "Bearer limited") return new Response(null, { status: 429 });
+    return Response.json({ balance: 7 });
+  });
+  await assert.rejects(queryProviderUsage(limited, { rememberSnapshot: true }), { status: 429 });
+  assert.equal((await queryProviderUsage({ baseUrl, key: "active" })).text, "balance $7");
+  await assert.rejects(queryProviderUsage(limited), { status: 429 });
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test("429 pauses only the affected endpoint, honors seconds and dates, and backs off until success", async (t) => {
+  const { requestJson, requestPrivateJson } = await import("../capabilities/usage/lib/http.mjs");
+  t.mock.timers.enable({ apis: ["Date"], now: Math.floor(Date.now() / 1000) * 1000 });
+  const url = new URL("https://limits.example/balance?scope=secret");
+  let header = "90";
+  const fetch = t.mock.method(globalThis, "fetch", async (input) => {
+    if (input.endsWith("/other")) return Response.json({});
+    return new Response("limited", { status: 429, headers: { "retry-after": header } });
+  });
+  await assert.rejects(requestJson(url.href), { status: 429, retryAt: Date.now() + 90_000 });
+  await assert.rejects(requestPrivateJson(url, {}), { status: 429 });
+  assert.equal(fetch.mock.callCount(), 1);
+  await requestJson("https://limits.example/other");
+  t.mock.timers.tick(90_000);
+  header = "";
+  await assert.rejects(requestPrivateJson(url, {}), { retryAt: Date.now() + 120_000 });
+  t.mock.timers.tick(120_000);
+  header = new Date(Date.now() + 300_000).toUTCString();
+  await assert.rejects(requestJson(url.href), { retryAt: Date.parse(header) });
+  assert.doesNotMatch(readFileSync(join(home, "cache/usage-rate-limits.json"), "utf8"), /scope|secret/);
+  t.mock.timers.tick(300_000);
+  fetch.mock.mockImplementation(async () => Response.json({ balance: 1 }));
+  assert.deepEqual(await requestJson(url.href), { balance: 1 });
+  assert.equal(fetch.mock.callCount(), 5);
+});
+
+test("snapshots render exact reset countdowns and disappear at a reset or after prolonged failures", async (t) => {
+  const { queryProviderUsage } = await import("../dist/usage/core.mjs");
+  const context = { baseUrl: "https://clock.example/v1", key: "clock-key" };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  t.mock.method(globalThis, "fetch", async () => Response.json({ balance: 5, rate_limits: [
+    { window: "5h", limit: 10, used: 2, reset_at: Date.now() + 150_000 },
+    { window: "7d", limit: 20, used: 4, reset_at: Date.now() + 390_000 },
+  ] }));
+  const result = await queryProviderUsage(context, { rememberSnapshot: true });
+  assert.equal(Object.hasOwn(result, "template"), false);
+  assert.equal(result.text, "balance $5 | 5h $2/$10 ⟳\u20092m | 7d $4/$20 ⟳\u20096m");
+  t.mock.timers.tick(60_000);
+  assert.equal((await cache.readUsageSnapshot(context)).text, "balance $5 | 5h $2/$10 ⟳\u20091m | 7d $4/$20 ⟳\u20095m");
+  t.mock.timers.tick(90_000);
+  assert.equal(await cache.readUsageSnapshot(context), null);
+  await cache.rememberUsageSnapshot(context, { text: "balance $1" });
+  t.mock.timers.tick(15 * 60_000);
+  assert.equal(await cache.readUsageSnapshot(context), null);
+});
+
 test("writes prune expired and excess entries from each persistent cache", async () => {
   const now = Date.now();
   const expired = new Date(now - 31 * 24 * 60 * 60_000).toISOString();

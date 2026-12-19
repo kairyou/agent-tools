@@ -18,6 +18,7 @@ import { parse as parseJsonc } from "jsonc-parser";
 import { claudeOutputSpeed } from "../usage/lib/output-speed.mjs";
 import { quotaPercentage, quotaPercentageDisplay, quotaPercentageSuffix } from "../usage/lib/quota-percentage.mjs";
 import { retainedCacheEntries, usageAccountCacheKey } from "../usage/lib/cache-policy.mjs";
+import { visibleSnapshot } from "../usage/lib/countdown.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const AGENT_TOOLS_HOME = process.env.AGENT_TOOLS_HOME || join(SCRIPT_DIR, "..", "..");
@@ -270,7 +271,7 @@ function snapshotForBaseUrl(baseUrl) {
   const snapshot = readJsonFileRaw(SNAPSHOT_FILE);
   const key = usageAccountCacheKey({ baseUrl, key: claudeUsageKey() });
   const item = retainedCacheEntries(snapshot?.items)[key];
-  return item?.text ? item : null;
+  return visibleSnapshot(item);
 }
 
 function refreshStateForBaseUrl(baseUrl) {
@@ -294,6 +295,7 @@ function shouldRefreshUsage(baseUrl, snapshot) {
   const failureBackoffMs = numberFromEnv("AGENT_TOOLS_USAGE_FAILURE_BACKOFF_MS", DEFAULT_FAILURE_BACKOFF_MS);
   const state = refreshStateForBaseUrl(baseUrl);
 
+  if (state.retryAt > Date.now()) return false;
   if (ageMs(state.lastStartedAt) < cooldownMs) return false;
   if (state.lastError && ageMs(state.lastFailureAt) < failureBackoffMs) return false;
   return !snapshot || ageMs(snapshot.updatedAt) >= ttlMs;

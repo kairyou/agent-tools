@@ -577,6 +577,26 @@ test("local usage CLI rejects unsupported agents without querying", async () => 
   assert.equal(missing.stderr, "Missing --agent <claude|codex|zcode>\n");
 });
 
+test("JSONC balance routes use the exact gateway root, a same-origin path and a positive divisor", async () => {
+  const seen = [];
+  await withServer((req, res) => {
+    seen.push([req.url, req.headers.authorization]);
+    if (req.url === "/tenant/balance") return res.end(JSON.stringify({ data: { cents: "1230" } }));
+    if (req.url === "/tenant/redirect") return res.writeHead(302, { location: "/wrong" }).end();
+    res.end(JSON.stringify({ balance: 2 }));
+  }, async (base) => {
+    const route = { baseUrl: base + "/tenant", path: "/tenant/balance", field: "data.cents", scale: 100, currency: "CNY" };
+    const config = { routes: [
+      { ...route, path: "//example.org/wrong" }, { ...route, path: "/bad", scale: 0 },
+      { ...route, path: "/tenant/redirect" }, route,
+    ] };
+    assert.equal((await runProvider({ baseUrl: base + "/tenant/v1", config })).systemMessage, "balance ¥12.3");
+    assert.equal((await runProvider({ baseUrl: base + "/other/v1", config })).systemMessage, "balance $2");
+    assert.deepEqual(seen, [["/tenant/redirect", "Bearer test-key"], ["/tenant/balance", "Bearer test-key"],
+      ["/other/v1/usage?days=30", "Bearer test-key"]]);
+  });
+});
+
 test("custom routes from config.jsonc probe first and are preset-selectable", async () => {
   const temp = mkdtempSync(join(tmpdir(), "agent-tools-custom-route-"));
   const codexHome = join(temp, "codex");
@@ -658,11 +678,11 @@ test("a broken custom route is skipped and built-ins still answer", async () => 
     const agentHome = join(temp, "agent");
     mkdirSync(join(agentHome, "custom"), { recursive: true });
     writeFileSync(join(agentHome, "custom", "broken.mjs"), "export const nothing = 1;\n");
+    writeFileSync(join(agentHome, "custom", "reject.mjs"), "export async function run() { throw null; }\n");
 
     const payload = await runProvider({
       baseUrl: `${base}/v1`,
-      preset: "new-api",
-      config: { routes: ["custom/broken.mjs"] },
+      config: { routes: ["custom/broken.mjs", "custom/reject.mjs"] },
       codexHome,
       agentHome,
     });

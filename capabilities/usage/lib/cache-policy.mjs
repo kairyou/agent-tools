@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { scryptSync } from "node:crypto";
-import { cloudCredentials, gatewayAccount } from "./provider-config.mjs";
+import { balanceRouteScope, cloudCredentials, gatewayAccount } from "./provider-config.mjs";
 import { cloudPlanFor, usageRouteCacheKey } from "./urls.mjs";
 
 // Retention bounds abandoned accounts without a cleanup timer. Display freshness
@@ -9,13 +10,19 @@ const MAX_ENTRIES = 64;
 const ACCOUNT_KEY_PREFIX = "scrypt-";
 const accountKeys = new Map();
 
+// Nested HTTP calls and quota formatters share the current probe's cache
+// policy, including when different accounts refresh concurrently.
+export const usageProbe = new AsyncLocalStorage();
+
 export function usageAccountCacheKey({ baseUrl, key } = {}) {
   if (!baseUrl || !key) return "";
   const cloud = cloudPlanFor(baseUrl);
   const base = usageRouteCacheKey(baseUrl);
   const credentials = cloud && cloudCredentials(cloud.id);
   const accountId = credentials?.accessKeySecret ? credentials.accessKeyId : null;
-  const route = cloud ? JSON.stringify([base, accountId]) : base;
+  const routes = balanceRouteScope(baseUrl);
+  let route = cloud ? JSON.stringify([base, accountId]) : base;
+  if (routes) route = JSON.stringify([route, routes]);
   const account = !cloud && gatewayAccount({ baseUrl, key });
   const secret = account ? JSON.stringify([key, account.type, account.userId, account.token]) : key;
   const identity = JSON.stringify([route, secret]);

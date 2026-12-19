@@ -97,6 +97,7 @@ for (const [agent, settingsKey] of [["copilot", "COPILOT_HOME"], ["qwen", "QWEN_
     assert.match(installed, /\/\/ keep comment/);
     const config = parseJsonc(installed);
     const owner = agent === "copilot" ? config : config.ui;
+    if (agent === "copilot") assert.equal(config.footer.showQuota, true);
     assert.equal(owner.statusLine.type, "command");
     assert.ok(owner.statusLine.command.endsWith(`/dist/usage/${agent}-statusline.mjs"`));
     assert.ok(existsSync(join(runtime, "dist", "usage", `${agent}-statusline.mjs`)));
@@ -107,11 +108,20 @@ for (const [agent, settingsKey] of [["copilot", "COPILOT_HOME"], ["qwen", "QWEN_
     assert.match(read(), /\/\/ keep comment/);
 
     owner.statusLine = agent === "copilot" ? { type: "command", command: "user-command" } : { type: "preset", items: ["git-branch"] };
+    if (agent === "copilot") delete config.footer.showQuota;
     const customized = JSON.stringify(config, null, 2) + "\n";
     writeFileSync(settings, customized);
     runInstall(args, env);
+    assert.equal(read(), customized);
     runInstall([...args, "--uninstall"], env);
     assert.equal(read(), customized);
+    if (agent === "copilot") {
+      writeFileSync(settings, '{"footer":{"showQuota":false}}');
+      runInstall(args, env);
+      assert.equal(parseJsonc(read()).footer.showQuota, false);
+      runInstall([...args, "--uninstall"], env);
+      assert.deepEqual(parseJsonc(read()), { footer: { showQuota: false } });
+    }
   });
 }
 

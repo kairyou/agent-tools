@@ -2,6 +2,7 @@
 // Lines carry no branding prefix; each display surface adds its own context
 // (hook name, statusline position, toast title) if it needs any.
 
+import { compactDurationUntil, timestampMs } from "./countdown.mjs";
 import { newApiQuotaScale, providerUsageDays } from "./config.mjs";
 
 const ONE_API_HARD_LIMIT_SENTINEL_USD = 1_000_000;
@@ -44,35 +45,6 @@ function shortDate(value) {
   if (!value) return "";
   const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
   return match ? `${match[2]}-${match[3]}` : "";
-}
-
-function timestampMs(value) {
-  // Date.parse treats "0" as January 2000. Gateways also send Unix times as strings.
-  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) value = Number(value);
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value < 1e12 ? value * 1000 : value;
-  }
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
-export function compactDurationUntil(value, now = Date.now()) {
-  const resetMs = timestampMs(value);
-  if (resetMs === undefined) return "";
-
-  const remainingMs = resetMs - now;
-  if (remainingMs <= 0) return "";
-
-  let seconds = Math.floor(remainingMs / 1000);
-  if (seconds <= 0) return "0m";
-  const days = Math.floor(seconds / 86400);
-  seconds %= 86400;
-  const hours = Math.floor(seconds / 3600);
-  seconds %= 3600;
-  const minutes = Math.floor(seconds / 60);
-  if (days) return `${days}d${hours}h`;
-  if (hours) return `${hours}h${minutes}m`;
-  return `${minutes}m`;
 }
 
 const SUBSCRIPTION_WINDOWS = [

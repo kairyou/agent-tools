@@ -155,13 +155,13 @@ test("Antigravity CLI footer displays native quotas and reads the active gateway
     GOOGLE_GEMINI_BASE_URL: "", GEMINI_API_KEY: "",
   };
   const script = fileURLToPath(new URL("../dist/usage/agy-statusline.mjs", import.meta.url));
-  const render = (display_name, quota) => new Promise((resolve, reject) => {
+  const render = (display_name, quota, email) => new Promise((resolve, reject) => {
     const child = execFile(process.execPath, [script], { env, timeout: 2_500 }, (error, stdout, stderr) => {
       if (error) reject(error);
       else if (stderr) reject(new Error(stderr));
       else resolve(stdout);
     });
-    child.stdin.end(JSON.stringify({ model: { id: display_name, display_name }, quota, workspace: { current_dir: home } }));
+    child.stdin.end(JSON.stringify({ model: { id: display_name, display_name }, quota, email, workspace: { current_dir: home } }));
   });
 
   writeSettings({});
@@ -181,6 +181,13 @@ test("Antigravity CLI footer displays native quotas and reads the active gateway
   writeFileSync(join(home, "config.jsonc"), JSON.stringify({ providerUsage: { preset: "sub2api", quotaDisplay: "left" } }));
   const official = `Gemini 5h 99.9% ${fiveReset} / 7d 67.6% left ${weekReset} | Claude/GPT 5h 0% / 7d 50% left | Argon 7d 80% left`;
   assert.equal(await render("Gemini 4 Argon", quota), official);
+  const older = { "gemini-weekly": { remaining_fraction: 0.1, reset_time: new Date(Date.now() + 90_000).toISOString() } };
+  assert.equal(await render("Gemini", quota, "a@example.test"), official);
+  assert.equal(await render("Gemini", older, "a@example.test"), `Gemini 7d 67.6% left ${weekReset}`);
+  assert.equal(await render("Gemini", older, "b@example.test"), "Gemini 7d 10% left ⟳\u20091m");
+  assert.equal(await render("Gemini", older), "Gemini 7d 10% left ⟳\u20091m");
+  assert.equal(await render("Gemini", { "gemini-weekly": { remaining_fraction: 0, reset_time: weeklyReset } },
+    "a@example.test"), `Gemini 7d 0% left ${weekReset}`);
   assert.equal(await render("Gemini 4 Argon", {
     "3p-5h": { remaining_fraction: -1 },
     "gemini-weekly": { remaining_fraction: 1 },
