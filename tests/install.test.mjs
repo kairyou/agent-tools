@@ -463,7 +463,7 @@ test("upgrading only usage leaves an installed Claude statusline able to refresh
   const deadline = Date.now() + 5_000;
   while (!existsSync(snapshot) && Date.now() < deadline) await delay(25);
   assert.ok(existsSync(snapshot), "the refreshed snapshot belongs to the statusline's installation");
-  assert.equal(executeStatusline(), "Sonnet | balance $21.0");
+  assert.equal(executeStatusline(), "Sonnet | balance $21");
   assert.deepEqual(requests, [["/v1/usage?days=30", "Bearer fixture-key"]]);
 
   function executeStatusline() {

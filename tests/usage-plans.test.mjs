@@ -58,7 +58,7 @@ test("MiniMax separates model buckets, skips unlimited windows and honors exhaus
   response.base_resp.status_code = 1004;
   await assert.rejects(query("https://api.minimaxi.com/v1"), /no balance or quota/);
   response = { base_resp: { status_code: 0 }, available_amount: 0 };
-  assert.equal(await query("https://api.minimax.cn/v1", "sk-api-example"), "balance ¥0.0");
+  assert.equal(await query("https://api.minimax.cn/v1", "sk-api-example"), "balance ¥0");
   assert.equal(fetch.mock.calls.at(-1).arguments[0], "https://api.minimax.cn/account/query_balance");
 });
 

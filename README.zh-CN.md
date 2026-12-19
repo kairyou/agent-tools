@@ -178,16 +178,16 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 
 ```text
 # 套餐限额:
-D $0.0/$100 | W $0.0/$300 ⟳ 3d1h | Exp 07-08 | plan Pro | rate 0.5×
+D $0/$100 | W $0/$300 ⟳ 3d1h | Exp 07-08 | plan Pro | rate 0.5×
 
 # Ollama Cloud
-Plan $27.5/$100 ⟳ 12d3h | balance $25.0
+Plan $27.5/$100 ⟳ 12d3h | balance $25
 
 # 多窗口限额:
-5h $2.1/$10.0 | D $8.0/$20.0 | T $19.0/$100 | Exp 08-31
+5h $2.1/$10 | D $8/$20 | T $19/$100 | Exp 08-31
 
 # 余额与用量:
-balance $15.0 | used $5.0/$20.0 | ⟳ 3d1h
+balance $15 | used $5/$20 | ⟳ 3d1h
 
 # 钱包与近期消耗:
 balance $362 | today $61.7 | 30d $566

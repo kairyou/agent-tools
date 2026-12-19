@@ -58,7 +58,7 @@ Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启�
 
 ## 路由模块 API
 
-窗口限额用 `D $12/$180 | W $34/$500` (已用 / 上限), 钱包余额用 `balance $42`. 同一网关的用量文本在各 Agent 中共用.
+窗口限额用 `D $12/$180 | W $34/$500` (已用 / 上限), 钱包用 `balance $42 | today $3.5 | 30d $86`. 紧凑视图显示余额和今日消耗.
 
 ```js
 // ~/.agent-tools/custom/my-gateway.mjs

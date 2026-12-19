@@ -228,17 +228,17 @@ test("Codex usage reads the experimental bearer token of a quoted provider ID", 
 test("direct providers query the selected origin with its API key and regional currency", async (t) => {
   const { orderedUsageRoutes } = await import("../capabilities/usage/lib/routes.mjs");
   const cases = [
-    ["ollama.com/api", "/api/balance", { purchased: { balance_usd: "0" } }, "balance $0.0"],
+    ["ollama.com/api", "/api/balance", { purchased: { balance_usd: "0" } }, "balance $0"],
     ["api.deepseek.com/anthropic", "/user/balance", { balance_infos: [
       { currency: "CNY", total_balance: "0" },
       { currency: "USD", total_balance: "9.5", granted_balance: "2", topped_up_balance: "7.5" },
-    ] }, "balance $9.5 · ¥0.0 | granted $2.0 | top-up $7.5"],
-    ["api.moonshot.cn/v1", "/v1/users/me/balance", { data: { available_balance: 3 } }, "balance ¥3.0"],
-    ["api.moonshot.ai/v1", "/v1/users/me/balance", { data: { available_balance: "3" } }, "balance $3.0"],
-    ["api.siliconflow.cn/v1", "/v1/user/info", { data: { balance: "1", totalBalance: "4" } }, "balance ¥4.0"],
-    ["api.siliconflow.com/v1", "/v1/user/info", { data: { totalBalance: 4 } }, "balance $4.0"],
-    ["api.stepfun.com/v1", "/v1/accounts", { balance: 26 }, "balance ¥26.0"],
-    ["api.stepfun.ai/v1", "/v1/accounts", { balance: "0" }, "balance $0.0"],
+    ] }, "balance $9.5 · ¥0 | granted $2 | top-up $7.5"],
+    ["api.moonshot.cn/v1", "/v1/users/me/balance", { data: { available_balance: 3 } }, "balance ¥3"],
+    ["api.moonshot.ai/v1", "/v1/users/me/balance", { data: { available_balance: "3" } }, "balance $3"],
+    ["api.siliconflow.cn/v1", "/v1/user/info", { data: { balance: "1", totalBalance: "4" } }, "balance ¥4"],
+    ["api.siliconflow.com/v1", "/v1/user/info", { data: { totalBalance: 4 } }, "balance $4"],
+    ["api.stepfun.com/v1", "/v1/accounts", { balance: 26 }, "balance ¥26"],
+    ["api.stepfun.ai/v1", "/v1/accounts", { balance: "0" }, "balance $0"],
     ["api.xiaomimimo.com/v1", "/v1/platform/balance", { balance_infos: [
       { currency: "CNY", total_available: "55.50" },
     ] }, "balance ¥55.5"],
@@ -248,7 +248,7 @@ test("direct providers query the selected origin with its API key and regional c
     ]),
     ["ai-gateway.vercel.sh/v1", "/v1/credits", {
       balance: "10.5", total_used: "15", token_pass: { remaining: "2" },
-    }, "balance $10.5 | Token Pass $2.0 | used $15.0"],
+    }, "balance $10.5 | Token Pass $2 | used $15"],
   ];
   let payload;
   const request = t.mock.method(globalThis, "fetch", async () => Response.json(payload));
@@ -292,7 +292,7 @@ test("Ollama separates plan spend from purchased credits and honors quotaDisplay
     res.end(JSON.stringify(response));
   }, async (baseUrl) => {
     const query = async (config) => (await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "ollama", config })).systemMessage;
-    assert.equal(await query(), "Plan $27.5/$100 ⟳\u20091m | balance $25.0");
+    assert.equal(await query(), "Plan $27.5/$100 ⟳\u20091m | balance $25");
     response = { included: {
       session: { remaining_percent: "75", resets_at: reset },
       weekly: { remaining_percent: 40 },
@@ -319,7 +319,7 @@ test("Sub2API reads key-only windows and keeps the usage when billing is unavail
     res.end("{}");
   }, async (baseUrl) => {
     const result = await runProvider({ baseUrl: `${baseUrl}/relay/v1` });
-    assert.equal(result.systemMessage, "5h $3.0/$20.0 | 7d $0.0/$80.0");
+    assert.equal(result.systemMessage, "5h $3/$20 | 7d $0/$80");
     assert.deepEqual(seen, ["/relay/v1/usage?days=30", "/relay/v1/sub2api/billing"]);
   });
 });
@@ -347,8 +347,22 @@ test("Sub2API distinguishes unlimited, inactive and metered plans and reports th
       expires_at: "2030-09-01T00:00:00Z",
     };
     const text = await query();
-    assert.equal(text, "D $3.0/$10.0 ⟳\u20091m | W $0.0/$80.0 | M $98.0/$200 ⟳\u200928d23h | Exp 09-01 | plan Pro | rate 0.25×");
+    assert.equal(text, "D $3/$10 ⟳\u20091m | W $0/$80 | M $98/$200 ⟳\u200928d23h | Exp 09-01 | plan Pro | rate 0.25×");
     assert.equal(usageSummary(text), text.split(" | Exp")[0]);
+  });
+});
+
+test("compact wallet readings keep today's spend and quota windows while hiding recent totals", async () => {
+  const { usageSummary } = await import("../capabilities/usage/lib/usage-summary.mjs");
+  await withServer((req, res) => {
+    res.end(JSON.stringify({
+      balance: 42, usage: { today: { actual_cost: 0 } }, daily_usage: [{ cost: 3.7 }],
+      rate_limits: [{ window: "5h", used: 2.1, limit: 10 }],
+    }));
+  }, async (baseUrl) => {
+    const { systemMessage } = await runProvider({ baseUrl, preset: "sub2api" });
+    assert.equal(systemMessage, "balance $42 | today $0 | 30d $3.7 | 5h $2.1/$10");
+    assert.equal(usageSummary(systemMessage), "balance $42 | today $0 | 5h $2.1/$10");
   });
 });
 
@@ -365,11 +379,11 @@ test("missing limits, mixed wallet readings and string timestamps keep their rep
       { window: "7d", used: 6, limit: 50, reset_at: reset },
     ],
   });
-  assert.equal(wallet, "balance $40.0 | 5h $3.0/$10.0 | 7d $6.0/$50.0 ⟳\u20091m");
+  assert.equal(wallet, "balance $40 | 5h $3/$10 | 7d $6/$50 ⟳\u20091m");
   const plan = await formatQuota({
     subscription: { weekly_limit_usd: 10, weekly_usage_usd: 6, weekly_window_start: "0" },
   });
-  assert.equal(plan, "W $6.0/$10.0");
+  assert.equal(plan, "W $6/$10");
 });
 
 test("Sub2API weekly limits include the time until reset", async () => {
@@ -418,7 +432,7 @@ test("v1 usage rate-limit windows require an explicit reset time", async () => {
     res.end("{}");
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "openai-compatible" });
-    assert.equal(payload.systemMessage, "Q $20.0/$100 | 5h $2.1/$10.0 ⟳\u20092h54m | W $153/$480");
+    assert.equal(payload.systemMessage, "Q $20/$100 | 5h $2.1/$10 ⟳\u20092h54m | W $153/$480");
   });
 });
 
@@ -441,7 +455,7 @@ test("expired Sub2API windows omit the reset countdown", async () => {
     res.end("{}");
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "sub2api" });
-    assert.equal(payload.systemMessage, "W $0.0/$480");
+    assert.equal(payload.systemMessage, "W $0/$480");
   });
 });
 
@@ -463,7 +477,7 @@ test("OpenRouter limit reset is displayed as a compact countdown", async () => {
     res.end("{}");
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/api/v1`, preset: "openrouter" });
-    assert.equal(payload.systemMessage, "balance $15.0 | used $5.0/$20.0 | ⟳\u20093d1h");
+    assert.equal(payload.systemMessage, "balance $15 | used $5/$20 | ⟳\u20093d1h");
   });
 });
 
@@ -480,7 +494,7 @@ test("a future reset less than one minute away is displayed as zero minutes", as
     res.end("{}");
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/api/v1`, preset: "openrouter" });
-    assert.equal(payload.systemMessage, "used $5.0 | ⟳\u20090m");
+    assert.equal(payload.systemMessage, "used $5 | ⟳\u20090m");
   });
 });
 
@@ -585,7 +599,7 @@ test("a broken custom route is skipped and built-ins still answer", async () => 
       codexHome,
       agentHome,
     });
-    assert.equal(payload.systemMessage, "balance $15.0 | used $5.0/$20.0");
+    assert.equal(payload.systemMessage, "balance $15 | used $5/$20");
   });
 });
 
@@ -606,7 +620,7 @@ test("provider usage accepts New API total quota field names", async () => {
     res.end("{}");
   }, async (base) => {
     const payload = await runProvider({ baseUrl: `${base}/v1`, preset: "new-api" });
-    assert.equal(payload.systemMessage, "balance $15.0 | used $5.0/$20.0");
+    assert.equal(payload.systemMessage, "balance $15 | used $5/$20");
   });
 });
 
@@ -627,7 +641,7 @@ test("provider usage reads One API billing with the relay API key", async () => 
     res.end("{}");
   }, async (base) => {
     const payload = await runProvider({ baseUrl: `${base}/v1`, preset: "one-api" });
-    assert.equal(payload.systemMessage, "balance $15.0 | used $5.0/$20.0");
+    assert.equal(payload.systemMessage, "balance $15 | used $5/$20");
     assert.deepEqual(seen, [
       { url: "/v1/dashboard/billing/subscription", authorization: "Bearer test-key" },
       { url: "/v1/dashboard/billing/usage", authorization: "Bearer test-key" },
@@ -651,7 +665,7 @@ test("OneHub and DoneHub presets reuse One API billing", async () => {
   }, async (base) => {
     for (const preset of ["one-hub", "done-hub"]) {
       const payload = await runProvider({ baseUrl: `${base}/v1`, preset });
-      assert.equal(payload.systemMessage, "balance $15.0 | used $5.0/$20.0");
+      assert.equal(payload.systemMessage, "balance $15 | used $5/$20");
     }
   });
 });
@@ -671,7 +685,7 @@ test("One API sentinel hard limits are not reported as spendable balance", async
     res.end("{}");
   }, async (base) => {
     const payload = await runProvider({ baseUrl: `${base}/v1`, preset: "one-api" });
-    assert.equal(payload.systemMessage, "used $5.0");
+    assert.equal(payload.systemMessage, "used $5");
   });
 });
 
@@ -697,7 +711,7 @@ test("provider usage auto-detects Claude Code Hub self-service quota", async () 
     res.end("{}");
   }, async (base) => {
     const payload = await runProvider({ baseUrl: `${base}/v1`, preset: "auto" });
-    assert.equal(payload.systemMessage, "5h $2.1/$10.0 | D $8.0/$20.0 | Exp 08-31");
+    assert.equal(payload.systemMessage, "5h $2.1/$10 | D $8/$20 | Exp 08-31");
     assert.deepEqual(seen, [
       { url: "/v1/usage?days=30", authorization: "Bearer test-key" },
       { url: "/api/usage/token/", authorization: "Bearer test-key" },
@@ -786,8 +800,8 @@ test("provider usage caches the successful route for a service root", async () =
   }, async (base) => {
     const first = await runProvider({ baseUrl: `${base}/v1`, preset: "auto", codexHome, agentHome });
     const second = await runProvider({ baseUrl: `${base}/v1`, preset: "auto", codexHome, agentHome });
-    assert.equal(first.systemMessage, "balance $15.0 | used $5.0/$20.0");
-    assert.equal(second.systemMessage, "balance $15.0 | used $5.0/$20.0");
+    assert.equal(first.systemMessage, "balance $15 | used $5/$20");
+    assert.equal(second.systemMessage, "balance $15 | used $5/$20");
     assert.deepEqual(seen, ["/v1/usage?days=30", "/api/usage/token/", "/api/usage/token/"]);
 
     const cache = JSON.parse(readFileSync(join(agentHome, "cache", "usage-routes.json"), "utf8"));
@@ -846,7 +860,7 @@ test("hook returns the latest local snapshot without waiting for a gateway reque
       PROVIDER_USAGE_PRESET: "new-api",
     });
     assert.ok(Date.now() - startedAt < HOOK_BUDGET_MS, "hook should not wait for the gateway");
-    assert.deepEqual(payload, { continue: true, systemMessage: "balance $15.0 | used $5.0/$20.0" });
+    assert.deepEqual(payload, { continue: true, systemMessage: "balance $15 | used $5/$20" });
     assert.doesNotMatch(payload.systemMessage, /cached|refreshing/i);
     const silentPayload = await runHook({
       CODEX_HOME: codexHome,
@@ -881,7 +895,7 @@ test("hook refreshes a missing snapshot in a detached process", async () => {
     await waitFor(() => existsSync(snapshotPath));
     assert.equal(requests, 1);
     const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8"));
-    assert.equal(Object.values(snapshot.items)[0].text, "balance $15.0 | used $5.0/$20.0");
+    assert.equal(Object.values(snapshot.items)[0].text, "balance $15 | used $5/$20");
   });
 });
 

@@ -73,9 +73,9 @@ test("a foreground usage query reuses the snapshot from a running background pro
     ]);
     release.resolve();
     const result = await foreground;
-    assert.equal(result.text, "balance $21.0");
+    assert.equal(result.text, "balance $21");
     assert.equal(result.cached, true);
-    assert.equal((await cache.readUsageSnapshot(context)).text, "balance $21.0");
+    assert.equal((await cache.readUsageSnapshot(context)).text, "balance $21");
     assert.equal(requests, 1);
   } finally {
     release.resolve();
@@ -143,8 +143,8 @@ test("automatic usage keeps an older snapshot until the same gateway refreshes",
   assert.equal(await queryCachedProviderUsage({ ...context, key: "rotated-key" }), "");
   assert.equal(await queryCachedProviderUsage(context, { force: true, allowStale: false }), "");
   available = true;
-  assert.equal(await queryCachedProviderUsage(context, { force: true }), "balance $21.0");
-  assert.equal(await queryCachedProviderUsage(context), "balance $21.0");
+  assert.equal(await queryCachedProviderUsage(context, { force: true }), "balance $21");
+  assert.equal(await queryCachedProviderUsage(context), "balance $21");
 });
 
 test("Codex usage CLI can query with a read-only cache and falls back only to the matching account", async (t) => {
@@ -204,8 +204,8 @@ test("Codex usage CLI can query with a read-only cache and falls back only to th
     return stdout.trim();
   }
 
-  assert.equal(await query(allowed), "balance $21.0 | 20.0 tok/s");
-  assert.equal(await query(allowed, "mkdir"), "balance $21.0 | 20.0 tok/s");
+  assert.equal(await query(allowed), "balance $21 | 20.0 tok/s");
+  assert.equal(await query(allowed, "mkdir"), "balance $21 | 20.0 tok/s");
   assert.deepEqual(requests, [`Bearer ${allowed}`, `Bearer ${allowed}`]);
   available = false;
   assert.equal(await query(allowed), "balance $7.0 | 20.0 tok/s");

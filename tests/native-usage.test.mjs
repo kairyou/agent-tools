@@ -94,14 +94,14 @@ test("Paseo usage follows the selected session's native gateway and key", async 
     try {
       await launch("session-a", "claude", { CLAUDE_CONFIG_DIR: claudeHome });
       await launch("session-b", "codex", { CODEX_HOME: codexHome });
-      assert.equal(await read("session-a"), "balance $10.0");
-      assert.equal(await read("session-b"), "balance $20.0");
-      assert.equal(await read("session-a"), "balance $10.0");
+      assert.equal(await read("session-a"), "balance $10");
+      assert.equal(await read("session-b"), "balance $20");
+      assert.equal(await read("session-a"), "balance $10");
       writeCodexConfig("fixture-c");
-      assert.equal(await read("session-b"), "balance $20.0");
+      assert.equal(await read("session-b"), "balance $20");
       await launch("session-b", "codex", { CODEX_HOME: codexHome });
-      assert.equal(await read("session-b"), "balance $30.0");
-      assert.equal(await read("session-a"), "balance $10.0");
+      assert.equal(await read("session-b"), "balance $30");
+      assert.equal(await read("session-a"), "balance $10");
     } finally {
       dispose();
     }
@@ -137,14 +137,14 @@ test("ZCode CLI and hooks use the configured provider and keep rotated keys isol
       } })) },
     } };
     writeFileSync(file, JSON.stringify(config));
-    assert.equal(await runZcode(file), "balance $10.0");
+    assert.equal(await runZcode(file), "balance $10");
     config.config.defaultModelSelection.providerId = "b";
     writeFileSync(file, JSON.stringify(config));
-    assert.equal(await runZcode(file), "balance $20.0");
-    assert.equal(JSON.parse(await runZcode(file, "hook")).systemMessage, "balance $20.0");
+    assert.equal(await runZcode(file), "balance $20");
+    assert.equal(JSON.parse(await runZcode(file, "hook")).systemMessage, "balance $20");
     config.config.providerConfigRules.providerRules[1].config.access.apiKey = "fixture-c";
     writeFileSync(file, JSON.stringify(config));
-    assert.equal(await runZcode(file), "balance $30.0");
+    assert.equal(await runZcode(file), "balance $30");
     const raw = readFileSync(join(home, "cache", "usage-snapshot.json"), "utf8");
     assert.doesNotMatch(raw, /fixture-[abc]/);
     assert.equal(Object.keys(JSON.parse(raw).items).length, 3);
@@ -164,7 +164,7 @@ test("ZCode uses the saved session provider and only falls back when selection i
     const config = { providerOrder: ["a", "b"], providerConfigRules: { providerRules: [rule("b")] }, modelConfigRules: {} };
     const save = () => writeFileSync(file, JSON.stringify({ schemaVersion: 1, config }));
     save();
-    assert.equal(await runZcode(file), "balance $20.0", "a single personal provider needs no saved default");
+    assert.equal(await runZcode(file), "balance $20", "a single personal provider needs no saved default");
     config.providerConfigRules.providerRules.unshift(rule("a"));
     save();
     assert.equal(await runZcode(file), "", "provider order does not identify a session account");
@@ -181,12 +181,12 @@ test("ZCode uses the saved session provider and only falls back when selection i
     select("other-session", "a");
     select("zcode-native", "b");
     const env = { ZCODE_SESSION_ID: "zcode-native", ZCODE_SESSION_DB_PATH: database, ZCODE_SESSION_DB: database };
-    assert.equal(await runZcode(file, "print", env), "balance $20.0");
+    assert.equal(await runZcode(file, "print", env), "balance $20");
     config.defaultModelSelection = { providerId: "a", modelId: "model" };
     save();
-    assert.equal(JSON.parse(await runZcode(file, "hook", env)).systemMessage, "balance $20.0");
+    assert.equal(JSON.parse(await runZcode(file, "hook", env)).systemMessage, "balance $20");
     select("zcode-native", "a");
-    assert.equal(await runZcode(file, "print", env), "balance $10.0");
+    assert.equal(await runZcode(file, "print", env), "balance $10");
     select("zcode-native", "builtin:official");
     assert.equal(await runZcode(file, "print", env), "", "an unconfigured session provider must not query a different account");
   });
@@ -235,11 +235,11 @@ api_key = "fixture-b"
     assert.equal(await status("upstream-a", "refresh_interval"), "");
     assert.equal(await status("grok-4.5", "refresh_interval"), "");
     assert.equal(requests, 0);
-    assert.equal(await status("a", "refresh_interval"), "balance $10.0");
+    assert.equal(await status("a", "refresh_interval"), "balance $10");
     assert.equal(await status("upstream-b"), "");
-    assert.equal(await status("upstream-b", "refresh_interval"), "balance $20.0");
-    assert.equal(await status("a"), "balance $10.0");
-    assert.equal(await status("b", "refresh_interval"), "balance $20.0");
+    assert.equal(await status("upstream-b", "refresh_interval"), "balance $20");
+    assert.equal(await status("a"), "balance $10");
+    assert.equal(await status("b", "refresh_interval"), "balance $20");
 
     const transcript = join(grokHome, "updates.jsonl");
     const payload = { transcript_path: transcript, session_id: "session" };
@@ -260,19 +260,19 @@ api_key = "fixture-b"
     const valid = [chunk("p1", 2250), chunk("p1", 2500), chunk("p1", 2800, "another-session"), complete("p1")];
     const writeUpdates = (...events) => writeFileSync(transcript, events.map((event) => JSON.stringify(event)).join("\n") + "\n");
     writeUpdates(...valid);
-    assert.equal(await status("a", "state", payload), "balance $10.0");
+    assert.equal(await status("a", "state", payload), "balance $10");
 
     mkdirSync(runtime, { recursive: true });
     writeFileSync(join(runtime, "config.jsonc"), JSON.stringify({ providerUsage: { outputSpeed: true } }));
-    assert.equal(await status("a", "state", payload), "balance $10.0 | 40.0 tok/s");
+    assert.equal(await status("a", "state", payload), "balance $10 | 40.0 tok/s");
     assert.equal(await status("official", "state", payload), "40.0 tok/s");
-    assert.equal(await status("a", "state", { ...payload, session_id: "another-session" }), "balance $10.0");
+    assert.equal(await status("a", "state", { ...payload, session_id: "another-session" }), "balance $10");
     writeUpdates(...valid, complete("p2"));
-    assert.equal(await status("a", "state", payload), "balance $10.0");
+    assert.equal(await status("a", "state", payload), "balance $10");
     writeUpdates(...valid, chunk("p2", 2500), complete("p2", 2));
-    assert.equal(await status("a", "state", payload), "balance $10.0");
+    assert.equal(await status("a", "state", payload), "balance $10");
     writeUpdates(...valid, chunk("p2", 2500), complete("p2", 1, "error"));
-    assert.equal(await status("a", "state", payload), "balance $10.0");
+    assert.equal(await status("a", "state", payload), "balance $10");
     assert.equal(requests, 2);
   }, () => { requests++; });
 });
@@ -327,11 +327,11 @@ test("DSH dock and slash command share quota without adding speed or returning t
     const manual = command.handler(exec);
     await new Promise(setImmediate);
     releaseA();
-    assert.deepEqual(await views, [{ text: "balance $10.0" }, { text: "balance $10.0" }]);
-    assert.deepEqual(await manual, { kind: "success", text: "balance $10.0" });
+    assert.deepEqual(await views, [{ text: "balance $10" }, { text: "balance $10" }]);
+    assert.deepEqual(await manual, { kind: "success", text: "balance $10" });
     assert.equal(requests, 1, "dock and slash command join the same in-flight query");
-    assert.deepEqual(await command.handler(exec), { kind: "success", text: "balance $10.0" });
-    assert.deepEqual(await dock(), { text: "balance $10.0" });
+    assert.deepEqual(await command.handler(exec), { kind: "success", text: "balance $10" });
+    assert.deepEqual(await dock(), { text: "balance $10" });
     assert.equal(requests, 2, "manual query refreshes the same cache the dock reads");
     selection = { provider: "b", model: "model" };
     handlers.get("session/event")({ id: agent.id }, { type: "model/selection", data: selection });
@@ -340,7 +340,7 @@ test("DSH dock and slash command share quota without adding speed or returning t
     credentialB = "fixture-c";
     releaseB();
     assert.deepEqual(await delayed, { text: "" }, "a query started under the old key must not reach the dock");
-    assert.deepEqual(await dock(), { text: "balance $30.0" });
+    assert.deepEqual(await dock(), { text: "balance $30" });
     const raw = readFileSync(join(home, "cache", "usage-snapshot.json"), "utf8");
     assert.doesNotMatch(raw, /fixture-[abc]|tok\/s/);
   }, async (provider) => {

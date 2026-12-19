@@ -119,15 +119,15 @@ test("Claude Desktop usage renders scoped gateway data and measures only main mo
   await a.measure(undefined, 40, 800);
   await a.measure("subagent", 900, 100);
   const row = await a.band();
-  assert.equal(row.label, "balance $21.0 | 50.0 tok/s");
+  assert.equal(row.label, "balance $21 | 50.0 tok/s");
   await row.onPress();
-  assert.deepEqual(a.details().children, ["balance $21.0"]);
-  assert.equal((await b.band()).label, "balance $42.0");
+  assert.deepEqual(a.details().children, ["balance $21"]);
+  assert.equal((await b.band()).label, "balance $42");
   assert.equal(await official.band(), null);
   await official.measure(undefined, 12, 600);
   assert.deepEqual((await official.band()).children, ["20.0 tok/s"]);
   await a.measure(undefined, undefined, 800);
-  assert.equal((await a.band()).label, "balance $21.0");
+  assert.equal((await a.band()).label, "balance $21");
   assert.deepEqual(requests.sort(), [["/a/v1/usage?days=30", "Bearer a"], ["/b/v1/usage?days=30", "Bearer b"]]);
   for (const session of [a, b, official]) session.end();
 
@@ -234,11 +234,11 @@ test("Claude Desktop follows the authenticated CC Switch route without reusing t
   const noSessionToken = { ANTHROPIC_AUTH_TOKEN: "", ANTHROPIC_API_KEY: "" };
   select("a");
   const withoutToken = await query(noSessionToken);
-  assert.deepEqual(withoutToken, { gateway: "balance $21.0", routed: true },
+  assert.deepEqual(withoutToken, { gateway: "balance $21", routed: true },
     readFileSync(join(root, "logs", "usage-debug.log"), "utf8").trim());
   db.prepare("VACUUM INTO ?").run(join(stateDir, "cc-switch.db"));
   setDatabaseOverride("~/missing database directory");
-  assert.equal((await query(noSessionToken)).gateway, "balance $21.0");
+  assert.equal((await query(noSessionToken)).gateway, "balance $21");
   mkdirSync(join(root, "empty database directory"));
   setDatabaseOverride("~/empty database directory");
   assert.equal((await query(noSessionToken)).gateway, "");
@@ -251,7 +251,7 @@ test("Claude Desktop follows the authenticated CC Switch route without reusing t
   assert.equal((await query()).gateway, "");
   switchBeforeReply = false;
   select("b");
-  assert.equal((await query()).gateway, "balance $42.0");
+  assert.equal((await query()).gateway, "balance $42");
   assert.equal((await query({ ANTHROPIC_AUTH_TOKEN: "another-router-token" })).gateway, "");
   db.prepare("UPDATE settings SET value = ? WHERE key = ?")
     .run("another-router-token", "claude_desktop_gateway_token");
@@ -261,7 +261,7 @@ test("Claude Desktop follows the authenticated CC Switch route without reusing t
   writeFileSync(profileMeta, JSON.stringify({ appliedId: "another-profile" }));
   assert.equal((await query(noSessionToken)).gateway, "");
   assert.equal((await query({ PROVIDER_USAGE_BASE_URL: `${base}/a/v1` })).gateway, "");
-  assert.equal((await query({ PROVIDER_USAGE_BASE_URL: `${base}/a/v1`, PROVIDER_USAGE_API_KEY: "upstream-a" })).gateway, "balance $21.0");
+  assert.equal((await query({ PROVIDER_USAGE_BASE_URL: `${base}/a/v1`, PROVIDER_USAGE_API_KEY: "upstream-a" })).gateway, "balance $21");
   select("b", { stack: { enabled: true } });
   assert.equal((await query()).gateway, "");
   select("terminal-only");
@@ -279,8 +279,8 @@ test("Claude Desktop follows the authenticated CC Switch route without reusing t
   writeFileSync(profileMeta, JSON.stringify({ appliedId: profileId }));
   db.prepare("UPDATE settings SET value = ? WHERE key = ?")
     .run("new-local-router-token", "claude_desktop_gateway_token");
-  assert.equal((await query(noSessionToken, "active-session")).gateway, "balance $21.0");
-  assert.equal((await query(noSessionToken, "other-session", process.pid, "active-session")).gateway, "balance $21.0");
+  assert.equal((await query(noSessionToken, "active-session")).gateway, "balance $21");
+  assert.equal((await query(noSessionToken, "other-session", process.pid, "active-session")).gateway, "balance $21");
   assert.equal((await query(noSessionToken, "active-session", process.pid, "new-session")).gateway, "");
   assert.equal((await query(noSessionToken, "active-session", process.pid + 1)).gateway, "");
   assert.equal((await query(noSessionToken, "old-session")).gateway, "");
@@ -288,10 +288,10 @@ test("Claude Desktop follows the authenticated CC Switch route without reusing t
   select("b");
   assert.equal((await query({ ANTHROPIC_AUTH_TOKEN: "new-local-router-token" }, "active-session")).gateway, "");
   logRequest.run("b", "claude-desktop", "active-session", "proxy", 200, null, now - 1);
-  assert.equal((await query(noSessionToken, "active-session")).gateway, "balance $42.0");
+  assert.equal((await query(noSessionToken, "active-session")).gateway, "balance $42");
   logRequest.run("a", "claude-desktop", "active-session", "proxy", 200, null, now - 1);
   assert.equal((await query(noSessionToken, "active-session")).gateway, "");
-  assert.equal((await query({ ANTHROPIC_AUTH_TOKEN: "new-local-router-token" }, "new-session")).gateway, "balance $42.0");
+  assert.equal((await query({ ANTHROPIC_AUTH_TOKEN: "new-local-router-token" }, "new-session")).gateway, "balance $42");
   assert.deepEqual(requests, [["/a/v1/usage?days=30", "Bearer upstream-a"], ["/b/v1/usage?days=30", "Bearer upstream-b"]]);
   const diagnostics = readFileSync(join(root, "logs", "usage-debug.log"), "utf8").trim().split("\n")
     .map((line) => JSON.parse(line)).filter((line) => line.source === "claude-desktop-usage");

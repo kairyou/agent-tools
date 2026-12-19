@@ -63,8 +63,8 @@ id selects it directly.
 
 ## Route module API
 
-Use `D $12/$180 | W $34/$500` for used amounts and limits, and `balance $42`
-for wallet funds. The same gateway text is shared across agents.
+Use `D $12/$180 | W $34/$500` for used amounts and limits. For wallets, use
+`balance $42 | today $3.5 | 30d $86`. Compact views show the balance and today's spend.
 
 ```js
 // ~/.agent-tools/custom/my-gateway.mjs

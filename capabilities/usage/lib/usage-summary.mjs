@@ -3,10 +3,13 @@ const WINDOW_WITH_COUNTERS = new RegExp(`^((?:today|\\d+d)\\s+\\S.*?)(?:\\s+${CO
 
 const LIMIT_WINDOW = /^(?:D|W|M|T|Q|credits|\d+[hd]) \S+\/\S+(?:\s|$)/;
 
-// Keep the main reading and quota windows in compact surfaces. The full
-// reading also includes billing details such as expiry and token counts.
+// Wallets show today's spend alongside the balance. Keep recent totals
+// and request/token counters in the full reading.
 export function usageSummary(text) {
-  const [first, ...rest] = text.trim().split(" | ");
-  const main = WINDOW_WITH_COUNTERS.exec(first)?.[1] ?? first;
-  return [main, ...rest.filter((part) => LIMIT_WINDOW.test(part))].filter(Boolean).join(" | ");
+  const parts = text.trim().split(" | ");
+  const wallet = parts[0].startsWith("balance ");
+  return parts
+    .filter((part, index) => index === 0 || LIMIT_WINDOW.test(part) || (wallet && part.startsWith("today ")))
+    .map((part) => WINDOW_WITH_COUNTERS.exec(part)?.[1] ?? part)
+    .join(" | ");
 }

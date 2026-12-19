@@ -14,7 +14,7 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
   mkdirSync(workspace);
   const requests = [];
   const subscription = { daily_usage_usd: 21, daily_limit_usd: 180, weekly_usage_usd: 34, weekly_limit_usd: 500 };
-  const subscriptionLine = "D $21.0/$180 | W $34.0/$500";
+  const subscriptionLine = "D $21/$180 | W $34/$500";
   let releaseGateway;
   const blocked = new Promise((resolve) => { releaseGateway = resolve; });
   const gateway = createServer(async (req, res) => {
@@ -71,11 +71,11 @@ test("CLI usage footers isolate accounts and skip ambiguous Qwen models", { time
       render("copilot", { id: "a/same-model" }),
       render("qwen", { display_name: "Model b" }),
     ]);
-    if (a === subscriptionLine && b === "balance $42.0") break;
+    if (a === subscriptionLine && b === "balance $42") break;
     if (attempt === 29) assert.fail(`Expected cached balances, got ${a} and ${b}`);
     await delay(30);
   }
-  assert.equal(await render("copilot", { id: "b/same-model" }), "balance $42.0");
+  assert.equal(await render("copilot", { id: "b/same-model" }), "balance $42");
   assert.equal(await render("qwen", { display_name: "Model a" }), subscriptionLine);
   assert.equal(await render("agy", { display_name: "Model a" }), subscriptionLine);
   assert.equal(await render("copilot", { id: "same-model" }), "");
@@ -199,7 +199,7 @@ test("Antigravity CLI footer displays native quotas and reads the active gateway
 
   writeGateway({ enabled: true, url: baseUrl, apiKey: "native-key", wireProtocol: "openai" });
   assert.equal(await render("Gemini 4 Argon", quota), official);
-  await expectBalance("GPT", "balance $11.0");
+  await expectBalance("GPT", "balance $11");
   assert.ok(requests.every(([, auth]) => auth === "Bearer native-key"));
   writeGateway({ enabled: false, url: baseUrl, apiKey: "native-key" });
   assert.equal(await render("Gemini 4 Argon"), "");
@@ -210,6 +210,6 @@ test("Antigravity CLI footer displays native quotas and reads the active gateway
     modelProvider: "gemini",
     customModelsConfig: { customModels: { other: { modelName: "gemini-api://other.example/models/x", label: "Other" } } },
   });
-  await expectBalance("Other", "balance $7.0");
+  await expectBalance("Other", "balance $7");
   assert.ok(requests.some(([, auth]) => auth === "Bearer relay-key"));
 });

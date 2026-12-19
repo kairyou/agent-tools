@@ -21,7 +21,8 @@ export function pickNumber(obj, keys) {
 }
 
 export function formatMoney(value, symbol = "$") {
-  return `${symbol}${value.toFixed(value >= 100 ? 0 : 1)}`;
+  const rounded = value.toFixed(value >= 100 ? 0 : 1);
+  return `${symbol}${Number(rounded)}`;
 }
 
 function formatMaybeMoney(value, unit = "USD") {

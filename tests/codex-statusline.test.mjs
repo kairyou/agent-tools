@@ -168,25 +168,25 @@ for (const display of ["used", "left"]) test(`Codex status line and desktop pane
     },
   }), "200 out | 2.4K in | 1.6K used | 128K window | ~$0.0042 | 1.5 credits | Workspace Write | Approve for me | Fast | balance $41.0 | 20.0 tok/s");
   releaseGateway();
-  assert.deepEqual(await openingRefresh, { quota: "balance $42.0", speed: "20.0 tok/s" });
+  assert.deepEqual(await openingRefresh, { quota: "balance $42", speed: "20.0 tok/s" });
 
   for (let tries = 0; tries < 30; tries++) {
     const [first, second] = [await read(a), await read(b)];
     if (first === "Model a | branch-a | Context 70% left | D $27.5/$180 | W $98.1/$500 | Exp 11-29 | 16.0 tok/s" &&
-        second === "Model b | branch-b | Context 70% left | balance $42.0 | 20.0 tok/s") {
+        second === "Model b | branch-b | Context 70% left | balance $42 | 20.0 tok/s") {
       execFileSync("git", ["symbolic-ref", "HEAD", "refs/heads/updated"], { cwd: a.thread.workspace.cwd });
       assert.equal(await read(a), first.replace(" | branch-a | ", " | updated | "));
-      assert.deepEqual(await panelUsage(b.thread.id), { quota: "balance $42.0", speed: "20.0 tok/s" });
+      assert.deepEqual(await panelUsage(b.thread.id), { quota: "balance $42", speed: "20.0 tok/s" });
       assert.deepEqual(await panelUsage(a.thread.id), { quota: "D $27.5/$180 | W $98.1/$500 | Exp 11-29", speed: "16.0 tok/s" });
       balanceB = 39;
-      assert.deepEqual(await panelUsage(b.thread.id, { refresh: true }), { quota: "balance $39.0", speed: "20.0 tok/s" });
-      assert.deepEqual(await panelUsage(b.thread.id), { quota: "balance $39.0", speed: "20.0 tok/s" });
+      assert.deepEqual(await panelUsage(b.thread.id, { refresh: true }), { quota: "balance $39", speed: "20.0 tok/s" });
+      assert.deepEqual(await panelUsage(b.thread.id), { quota: "balance $39", speed: "20.0 tok/s" });
       assert.deepEqual(await panelUsage("00000000-0000-4000-8000-000000000000"), { quota: "", speed: "" });
 
       const config = join(home, "config.toml");
       writeFileSync(config, `openai_base_url = "${url}/b/v1"\n${readFileSync(config, "utf8")}`);
       writeFileSync(join(home, "auth.json"), JSON.stringify({ OPENAI_API_KEY: "key-b" }));
-      assert.deepEqual(await panelUsage(official.thread.id), { quota: "balance $39.0", speed: "24.0 tok/s" });
+      assert.deepEqual(await panelUsage(official.thread.id), { quota: "balance $39", speed: "24.0 tok/s" });
       return;
     }
     await delay(25);

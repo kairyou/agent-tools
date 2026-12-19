@@ -239,7 +239,7 @@ test("OpenCode commands isolate sessions and discard quota from replaced credent
       const { queryCachedProviderUsage } = await import("../dist/usage/core.mjs");
       assert.equal(await queryCachedProviderUsage({
         baseUrl: `${baseUrl}/v1`, key: "fixture-a",
-      }, { agent: "claude" }), "balance $10.0");
+      }, { agent: "claude" }), "balance $10");
       assert.equal(requests, 1);
       await params("a", "fixture-a");
       await idle("a");
@@ -248,9 +248,9 @@ test("OpenCode commands isolate sessions and discard quota from replaced credent
       await idle("b");
       await params("c", "fixture-a", `${baseUrl}/other/v1`);
       await idle("c");
-      assert.equal((await read("a")).message, "balance $10.0");
-      assert.equal((await read("b")).message, "balance $20.0");
-      assert.equal((await read("c")).message, "balance $30.0");
+      assert.equal((await read("a")).message, "balance $10");
+      assert.equal((await read("b")).message, "balance $20");
+      assert.equal((await read("c")).message, "balance $30");
       assert.equal((await read("unknown")).variant, "warning");
       assert.equal((await read()).variant, "warning");
 
@@ -261,10 +261,10 @@ test("OpenCode commands isolate sessions and discard quota from replaced credent
       await params("a", "fixture-b");
       finishSlow();
       await idle("a");
-      assert.equal((await read("a")).message, "balance $20.0");
+      assert.equal((await read("a")).message, "balance $20");
       await hooks.event({ event: { type: "session.deleted", properties: { sessionID: "a" } } });
       assert.equal((await read("a")).variant, "warning");
-      assert.equal((await read("b")).message, "balance $20.0");
+      assert.equal((await read("b")).message, "balance $20");
     });
   } finally {
     if (previous.home === undefined) delete process.env.AGENT_TOOLS_HOME;

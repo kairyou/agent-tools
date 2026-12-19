@@ -44,7 +44,7 @@ test("ZCode Desktop shows account usage per session and discards results after a
     requests.push(provider);
     if (provider === "b") { startedB(); await blockB; }
     res.setHeader("content-type", "application/json");
-    res.end(JSON.stringify({ text: provider === "a" ? usageA : "balance $20.0 | today $0.3" }));
+    res.end(JSON.stringify({ text: provider === "a" ? usageA : "balance $20 | today $0.3" }));
   });
   await new Promise((resolve) => gateway.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
@@ -113,7 +113,11 @@ test("ZCode Desktop shows account usage per session and discards results after a
   assert.deepEqual(requests, ["a", "a"], "clicking a status item refreshes its account");
   assert.deepEqual(slots.get("right"), { text: "7d ¥16.5", tooltip: usageA });
 
-  const planLimits = "D $21.0/$180 | W $34.0/$500";
+  usageA = `balance ¥42 | ${today} | ${recent}`;
+  await subscriptions.get("refresh")({ scope: { kind: "session", sessionId: "right" } });
+  assert.deepEqual(slots.get("right"), { text: "balance ¥42 | today ¥9.7", tooltip: usageA });
+
+  const planLimits = "D $21/$180 | W $34/$500";
   usageA = `${planLimits} | Exp 08-31`;
   await subscriptions.get("refresh")({ scope: { kind: "session", sessionId: "right" } });
   assert.deepEqual(slots.get("right"), { text: planLimits, tooltip: usageA });
@@ -135,8 +139,8 @@ test("ZCode Desktop shows account usage per session and discards results after a
   assert.equal(slots.get("left").text, null, "late results from the previous model are ignored");
   generate({ ...metrics, model: { providerId: "builtin:official", modelId: "model" }, phase: "final", outputTokens: 320 });
   assert.deepEqual(slots.get("left"), { text: "32.0 tok/s", tooltip: "32.0 tok/s" });
-  assert.equal(published.some(({ text }) => text === "balance $20.0"), false);
-  assert.deepEqual(requests, ["a", "a", "a", "b"], "unconfigured models do not query the default account");
+  assert.equal(published.some(({ text }) => text?.startsWith("balance $20")), false);
+  assert.deepEqual(requests, ["a", "a", "a", "a", "b"], "unconfigured models do not query the default account");
 
   subscriptions.get("visible")({ sessions: [{ sessionId: "left" }] });
   assert.equal(slots.get("right").text, null);
