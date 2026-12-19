@@ -7,6 +7,15 @@ gateways) without modifying package code.
 The Antigravity CLI usage footer reads the active Enterprise Gateway from
 `~/.gemini/config/config.json`, including gateways configured by CC Switch.
 
+## Built-in queries
+
+With `providerUsage.preset` set to `auto`, usage selects a query by host and uses the active agent's API key.
+
+- Ollama Cloud shows included spend and purchased credits separately. Ollama and Step Plan percentages follow `quotaDisplay`.
+- StepFun's `/step_plan` path and Xiaomi MiMo's `token-plan-*` hosts select plan quotas. Regular API hosts and paths select balances.
+- Sub2API shows the plan name and billing multiplier when available. Its weekly window resets seven days after the reported start.
+- SiliconFlow relies on `/v1/user/info`. If it returns HTTP 410, check the balance in the provider console.
+
 ## Declare a route
 
 Write a route module and list it in `providerUsage.routes` (paths resolve against

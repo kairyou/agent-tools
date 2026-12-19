@@ -116,7 +116,7 @@ CLI 安装会写入 `~/.claude/settings.json` 的 `statusLine`.
 ⎇ main | Opus 4.8 | balance $362 | today $61.7 | 30d $566
 ```
 
-`5h` / `w` 是 5 小时 / 7 天滚动用量, `⟳` 是重置倒计时.
+`5h` / `7d` 是 5 小时 / 7 天滚动用量, `⟳` 是重置倒计时.
 
 在 `~/.agent-tools/config.jsonc` 中, CLI 用 `statusline.fields` 排列字段,
 用 `statusline.showProviderUsage: false` 隐藏网关用量.
@@ -130,6 +130,8 @@ Desktop 将 `providerUsage.outputSpeed` 设为 `true`.
 在 Agent 内查看网关余额和用量. 本节的网关配置也适用于 Claude.
 内置路由包括 Sub2API, One API (包括 OneHub 与 DoneHub), New API, Claude Code Hub,
 OpenRouter 和 Command Code. 具体兼容性取决于网关版本及其开放的用量接口.
+直连 Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, 小米 MiMo 或
+Vercel AI Gateway 时, 按域名查询余额或套餐额度, 具体取决于服务商开放的接口.
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex
@@ -157,9 +159,11 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 ```jsonc
 {
   "providerUsage": {
-    "quotaDisplay": "used", // 官方账号额度 (used 已用, left 剩余)
+    "quotaDisplay": "used", // 额度百分比 (used 已用, left 剩余)
     // auto | sub2api | openai-compatible | one-api | one-hub |
-    // done-hub | new-api | claude-code-hub | openrouter | commandcode | <自定义 route id>
+    // done-hub | new-api | claude-code-hub | openrouter | commandcode |
+    // ollama | deepseek | moonshot | siliconflow | stepfun | stepfun-plan |
+    // mimo | mimo-plan | vercel | <自定义 route id>
     "preset": "auto", // 自动探测, 也可指定上面列出的协议
     "days": 30,       // 统计最近多少天的消耗
     "outputSpeed": false, // true: 显示估算输出速度 (tok/s)
@@ -172,7 +176,10 @@ npx -y @kairyou/agent-tools@latest usage -a codex
 
 ```text
 # 套餐限额:
-D $0.0/$100 | W $0.0/$300 ⟳ 3d1h | Exp 07-08
+D $0.0/$100 | W $0.0/$300 ⟳ 3d1h | Exp 07-08 | plan Pro | rate 0.5×
+
+# Ollama Cloud
+Plan $27.5/$100 ⟳ 12d3h | balance $25.0
 
 # 多窗口限额:
 5h $2.1/$10.0 | D $8.0/$20.0 | T $19.0/$100 | Exp 08-31
@@ -259,3 +266,4 @@ cd "$(mktemp -d)" && tar -xf "$(npm pack @kairyou/agent-tools --silent)" && npx 
 - `at-review` 和 `at-simplify` 基于 Claude Code 内置的 `code-review` 和
   `simplify` 工作流提示词整理并适配为可安装的 Agent Skill.
   上游提示词的同步方式见[同步流程](tools/claude-skill-sync/README.md).
+- `usage` 的部分余额和套餐查询参考了 [Magpie](https://github.com/yetone/magpie).

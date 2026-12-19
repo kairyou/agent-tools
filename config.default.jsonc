@@ -15,7 +15,7 @@
     }
   },
   "providerUsage": {
-    "quotaDisplay": "used", // official account quota (used | left)
+    "quotaDisplay": "used", // quota percentage (used | left)
     "outputSpeed": false, // true: show estimated output speed (tok/s)
     "days": 30,     // recent days of spend to count
     "debug": false  // true: log probes to ~/.agent-tools/logs/usage-debug.log

@@ -119,7 +119,7 @@ CLI setup writes `statusLine` to `~/.claude/settings.json`.
 ⎇ main | Opus 4.8 | balance $362 | today $61.7 | 30d $566
 ```
 
-`5h` and `w` show rolling 5-hour and 7-day usage. `⟳` shows the reset countdown.
+`5h` and `7d` show rolling 5-hour and 7-day usage. `⟳` shows the reset countdown.
 
 In `~/.agent-tools/config.jsonc`, use `statusline.fields` to order CLI fields and
 `statusline.showProviderUsage: false` to hide gateway usage.
@@ -134,6 +134,8 @@ View gateway balance and usage in your agent. These settings also apply to Claud
 Built-in routes include Sub2API, One API (including OneHub and DoneHub), New API,
 Claude Code Hub, OpenRouter, and Command Code. Compatibility depends on the
 gateway version and enabled usage endpoints.
+For Ollama Cloud, DeepSeek, Moonshot, SiliconFlow, StepFun, Xiaomi MiMo and
+Vercel AI Gateway, usage detects the host and queries available balances or plan limits.
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex
@@ -162,9 +164,11 @@ Direct connections to OpenAI or Anthropic skip gateway queries. If a query retur
 ```jsonc
 {
   "providerUsage": {
-    "quotaDisplay": "used", // official account quota (used | left)
+    "quotaDisplay": "used", // quota percentage (used | left)
     // auto | sub2api | openai-compatible | one-api | one-hub |
-    // done-hub | new-api | claude-code-hub | openrouter | commandcode | <custom-route-id>
+    // done-hub | new-api | claude-code-hub | openrouter | commandcode |
+    // ollama | deepseek | moonshot | siliconflow | stepfun | stepfun-plan |
+    // mimo | mimo-plan | vercel | <custom-route-id>
     "preset": "auto", // auto-detect, or select one protocol listed above
     "days": 30,       // how many recent days of spend to count
     "outputSpeed": false, // true: show estimated output speed (tok/s)
@@ -177,7 +181,10 @@ Output examples:
 
 ```text
 # Plan limits:
-D $0.0/$100 | W $0.0/$300 ⟳ 3d1h | Exp 07-08
+D $0.0/$100 | W $0.0/$300 ⟳ 3d1h | Exp 07-08 | plan Pro | rate 0.5×
+
+# Ollama Cloud
+Plan $27.5/$100 ⟳ 12d3h | balance $25.0
 
 # Multi-window limits:
 5h $2.1/$10.0 | D $8.0/$20.0 | T $19.0/$100 | Exp 08-31
@@ -267,3 +274,4 @@ cd "$(mktemp -d)" && tar -xf "$(npm pack @kairyou/agent-tools --silent)" && npx 
   adapted from Claude Code's built-in `code-review` and `simplify` workflow
   prompts.
   The [sync workflow](tools/claude-skill-sync/README.md) describes how upstream prompts are tracked.
+- Several `usage` balance and quota integrations draw on [Magpie](https://github.com/yetone/magpie).

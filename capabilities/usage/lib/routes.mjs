@@ -32,6 +32,7 @@ import {
   formatClaudeCodeHubLine,
   formatCommandCodeLine,
 } from "./format.mjs";
+import { balanceProviders } from "./provider-balances.mjs";
 import { readRouteCache } from "./cache.mjs";
 
 async function subscriptionUrl(baseUrl) {
@@ -59,8 +60,29 @@ async function fetchV1Usage(context) {
     key: context.key,
     name: "v1 usage",
   });
-  if (!hasV1UsageFields(usageRoot(json))) throw new Error("v1 usage payload has no usage fields");
-  return usageResult(context, "v1-usage", await formatQuota(json), json);
+  const root = usageRoot(json);
+  if (!hasV1UsageFields(root)) throw new Error("v1 usage payload has no usage fields");
+  let text = await formatQuota(json);
+  if (!text) throw new Error("v1 usage payload has no displayable usage");
+  if (root.mode === "quota_limited" || (root.mode === "unrestricted" && root.planName)) {
+    const rate = await sub2ApiRate(context);
+    if (rate !== undefined) text += ` | rate ${rate}×`;
+  }
+  return usageResult(context, "v1-usage", text, json);
+}
+
+// Older Sub2API versions have no billing endpoint. Keep a slow or missing
+// optional rate from holding up a valid usage reading for a full timeout.
+async function sub2ApiRate(context) {
+  const url = joinUrl(serviceRoot(context.baseUrl), "/v1/sub2api/billing");
+  try {
+    const billing = await requestJson(url, { key: context.key, name: "Sub2API billing", timeoutMs: 1500 });
+    if (billing?.object !== "sub2api.key_billing") return;
+    const rate = pickNumber(billing, ["resolved_rate_multiplier", "group_rate_multiplier"]);
+    if (rate >= 0) return rate;
+  } catch {
+    // The primary usage request already succeeded.
+  }
 }
 
 // New API exposes a read-only usage endpoint authenticated by the same relay
@@ -220,6 +242,22 @@ const USAGE_ROUTES = {
   },
 };
 
+const balanceRouteByHost = new Map();
+for (const [id, provider] of Object.entries(balanceProviders)) {
+  for (const host of provider.hosts) balanceRouteByHost.set(host, id);
+  USAGE_ROUTES[id] = {
+    id,
+    path: provider.path,
+    async run(context) {
+      const url = new URL(provider.path, context.baseUrl);
+      const data = await requestJson(url.href, { key: context.key, name: id });
+      const text = await provider.format(data, url.hostname);
+      if (!text) throw new Error(`${id} returned no balance or quota`);
+      return usageResult(context, id, text, data);
+    },
+  };
+}
+
 // User-authored gateway routes, declared in config.jsonc:
 //   "providerUsage": { "routes": ["custom/my-gateway.mjs"] }
 // Paths resolve against ~/.agent-tools. Each module exports
@@ -323,6 +361,10 @@ async function usageRouteIds(context) {
 
   // Declared custom routes probe first, in config order.
   const customIds = (await customRoutes()).map((route) => route.id);
+  const url = URL.canParse(context.baseUrl) ? new URL(context.baseUrl) : null;
+  let provider = balanceRouteByHost.get(url?.hostname);
+  if (provider === "stepfun" && /^\/step_plan(?:\/|$)/.test(url.pathname)) provider = "stepfun-plan";
+  if (provider) return [...new Set([...customIds, provider])];
   const builtinIds = hostIncludes(context.baseUrl, "openrouter.ai")
     ? ["openrouter"]
     : hostIncludes(context.baseUrl, "commandcode.ai")

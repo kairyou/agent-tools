@@ -7,10 +7,6 @@ import { newApiQuotaScale, providerUsageDays } from "./config.mjs";
 const ONE_API_HARD_LIMIT_SENTINEL_USD = 1_000_000;
 
 const RESET_TIME_FIELDS = Object.freeze({
-  // Sub2API rate-limit entries returned alongside quota usage.
-  SUB2API_RATE_LIMIT: "reset_at",
-  // Sub2API /v1/usage response: subscription weekly-window anchor.
-  SUB2API_SUBSCRIPTION_WEEKLY_START: "weekly_window_start",
   // OpenRouter /api/v1/key response: absolute key-limit reset.
   OPENROUTER_KEY_LIMIT: "limit_reset",
 });
@@ -24,8 +20,8 @@ export function pickNumber(obj, keys) {
   return undefined;
 }
 
-export function formatMoney(value) {
-  return `$${value.toFixed(value >= 100 ? 0 : 1)}`;
+export function formatMoney(value, symbol = "$") {
+  return `${symbol}${value.toFixed(value >= 100 ? 0 : 1)}`;
 }
 
 function formatMaybeMoney(value, unit = "USD") {
@@ -50,6 +46,8 @@ function shortDate(value) {
 }
 
 function timestampMs(value) {
+  // Date.parse treats "0" as January 2000. Gateways also send Unix times as strings.
+  if (typeof value === "string" && /^-?\d+$/.test(value.trim())) value = Number(value);
   if (typeof value === "number" && Number.isFinite(value)) {
     return value < 1e12 ? value * 1000 : value;
   }
@@ -76,51 +74,67 @@ export function compactDurationUntil(value, now = Date.now()) {
   return `${minutes}m`;
 }
 
-function rateLimitResetAt(entry) {
-  const value = entry?.[RESET_TIME_FIELDS.SUB2API_RATE_LIMIT];
-  return timestampMs(value) === undefined ? undefined : value;
-}
-
-function weeklyResetAt(subscription) {
-  const startMs = timestampMs(
-    subscription?.[RESET_TIME_FIELDS.SUB2API_SUBSCRIPTION_WEEKLY_START]
-  );
-  return startMs === undefined ? undefined : startMs + 7 * 86400 * 1000;
-}
+const SUBSCRIPTION_WINDOWS = [
+  { period: "daily", label: "D", days: 1 },
+  { period: "weekly", label: "W", days: 7 },
+  { period: "monthly", label: "M", days: 30 },
+];
 
 function hasSubscriptionLimits(root) {
-  const sub = root?.subscription || {};
-  return [
-    "daily_limit_usd",
-    "weekly_limit_usd",
-    "monthly_limit_usd",
-    "daily_usage_usd",
-    "weekly_usage_usd",
-    "monthly_usage_usd",
-  ].some((key) => pickNumber(sub, [key]) !== undefined);
+  return SUBSCRIPTION_WINDOWS.some(({ period }) =>
+    pickNumber(root?.subscription, [`${period}_limit_usd`, `${period}_usage_usd`]) !== undefined
+  );
+}
+
+function subscriptionReset(sub, period, days) {
+  const reset = timestampMs(sub[`${period}_reset_at`]);
+  if (reset > 0) return reset;
+  const start = timestampMs(sub[`${period}_window_start`]);
+  return start > 0 ? start + days * 86_400_000 : undefined;
+}
+
+function limitWindow(label, used, limit, resetAt) {
+  const now = Date.now();
+  // Sub2API can keep the previous window's spend until the next model call.
+  if (resetAt > 0 && resetAt <= now) used = 0;
+  const reset = resetAt > now ? compactDurationUntil(resetAt, now) : "";
+  const value = used === undefined ? `limit ${formatMoney(limit)}` : `${formatMoney(used)}/${formatMoney(limit)}`;
+  return `${label} ${value}${reset ? ` ⟳\u2009${reset}` : ""}`;
+}
+
+function validRateLimit(entry) {
+  return typeof entry?.window === "string" && /^[a-z0-9]+$/i.test(entry.window) &&
+    pickNumber(entry, ["limit"]) > 0 && pickNumber(entry, ["used"]) !== undefined;
+}
+
+function hasRateLimits(root) {
+  return Array.isArray(root?.rate_limits) && root.rate_limits.some(validRateLimit);
 }
 
 function isQuotaLimitedUsage(root) {
-  return root?.mode === "quota_limited" || root?.quota;
+  return root?.mode === "quota_limited" || (root?.quota && typeof root.quota === "object");
 }
 
 function isSubscriptionUsage(root) {
-  return hasSubscriptionLimits(root) || (root?.mode === "unrestricted" && root?.subscription);
+  if (hasSubscriptionLimits(root)) return true;
+  if (root?.mode !== "unrestricted" || root.balance != null) return false;
+  if (root.subscription && typeof root.subscription === "object" && !Array.isArray(root.subscription)) return true;
+  const name = planName(root.planName);
+  return Boolean(name) && !/钱包|wallet/i.test(name) && root.remaining == null && root.subscription == null;
 }
 
 function isWalletUsage(root) {
-  const planName = String(root?.planName || "");
+  const name = planName(root?.planName);
   return (
     (root?.mode === "unrestricted" && !isSubscriptionUsage(root)) ||
-    planName.includes("钱包") ||
-    planName.toLowerCase().includes("wallet") ||
+    /钱包|wallet/i.test(name) ||
     (pickNumber(root, ["balance"]) !== undefined && !hasSubscriptionLimits(root))
   );
 }
 
 export function hasV1UsageFields(root) {
   return (
-    hasSubscriptionLimits(root) ||
+    isSubscriptionUsage(root) || hasRateLimits(root) ||
     pickNumber(root, [
       "balance",
       "remaining",
@@ -142,6 +156,18 @@ export function hasV1UsageFields(root) {
 
 export async function formatQuota(data) {
   const root = usageRoot(data);
+  const parts = [await formatPrimaryUsage(root)];
+  if (Array.isArray(root?.rate_limits)) {
+    for (const entry of root.rate_limits.filter(validRateLimit)) {
+      parts.push(limitWindow(entry.window, Number(entry.used), Number(entry.limit), timestampMs(entry.reset_at)));
+    }
+  }
+  const expires = shortDate(root?.expires_at);
+  if (isQuotaLimitedUsage(root) && expires) parts.push(`Exp ${expires}`);
+  return parts.filter(Boolean).join(" | ");
+}
+
+async function formatPrimaryUsage(root) {
   const unit = root?.unit || "USD";
   const remaining = pickNumber(root, ["remaining"]);
   const hardLimit = pickNumber(root, ["hard_limit_usd", "hard_limit", "total_granted", "quota"]);
@@ -149,15 +175,16 @@ export async function formatQuota(data) {
   const balance = pickNumber(root, ["balance", "remaining", "remain", "available"]);
 
   if (isQuotaLimitedUsage(root)) return formatQuotaLimitedLine(root);
-  if (isSubscriptionUsage(root)) return formatUsageLine(root);
+  if (isSubscriptionUsage(root)) return formatSubscriptionLine(root);
   if (isWalletUsage(root)) return await formatWalletLine(root);
-  if (remaining !== undefined) return formatUsageLine(root);
+  if (remaining !== undefined) return `remaining ${formatMaybeMoney(remaining, unit)}`;
   if (balance !== undefined) return `balance ${formatMaybeMoney(balance, unit)}`;
   if (hardLimit !== undefined && used !== undefined) {
     return `remaining ${formatMaybeMoney(Math.max(0, hardLimit - used), unit)}`;
   }
   if (hardLimit !== undefined) return `total ${formatMaybeMoney(hardLimit, unit)}`;
 
+  if (hasRateLimits(root)) return "";
   const keys = Object.keys(root || {}).slice(0, 4).join(", ");
   return keys ? `received (${keys})` : `checked ${unit}`;
 }
@@ -226,7 +253,7 @@ export function formatOpenRouterLine(data) {
   return parts.join(" | ");
 }
 
-function formatCredits(value) {
+export function formatCredits(value) {
   return typeof value === "number" && Number.isFinite(value)
     ? value.toLocaleString("en-US", { maximumFractionDigits: 1 })
     : "";
@@ -309,34 +336,12 @@ export function formatClaudeCodeHubLine(data) {
 }
 
 function formatQuotaLimitedLine(root) {
-  const quota = root?.quota || {};
+  const quota = root?.quota;
   const limit = pickNumber(quota, ["limit", "quota"]);
   const used = pickNumber(quota, ["used", "quota_used"]);
+  if (limit !== undefined && used !== undefined) return `Q ${formatMoney(used)}/${formatMoney(limit)}`;
   const remaining = pickNumber(quota, ["remaining"]) ?? pickNumber(root, ["remaining"]);
-  const parts = [];
-
-  if (limit !== undefined && used !== undefined) {
-    parts.push(`Q ${formatMoney(used)}/${formatMoney(limit)}`);
-  } else if (remaining !== undefined) {
-    parts.push(`remaining ${formatMoney(remaining)}`);
-  }
-
-  if (Array.isArray(root?.rate_limits) && root.rate_limits.length > 0) {
-    const rateParts = root.rate_limits
-      .map((entry) => {
-        const window = entry?.window;
-        const rateLimit = pickNumber(entry, ["limit"]);
-        const rateUsed = pickNumber(entry, ["used"]);
-        const reset = compactDurationUntil(rateLimitResetAt(entry));
-        return window && rateLimit !== undefined && rateUsed !== undefined
-          ? `${window} ${formatMoney(rateUsed)}/${formatMoney(rateLimit)}${reset ? ` ⟳\u2009${reset}` : ""}`
-          : "";
-      })
-      .filter(Boolean);
-    parts.push(...rateParts);
-  }
-
-  return parts.join(" | ");
+  return remaining === undefined ? "" : `remaining ${formatMoney(remaining)}`;
 }
 
 async function formatWalletLine(root) {
@@ -355,23 +360,32 @@ async function formatWalletLine(root) {
   return parts.join(" | ");
 }
 
-function formatUsageLine(root) {
-  const sub = root?.subscription || {};
-  const dailyLimit = pickNumber(sub, ["daily_limit_usd"]);
-  const dailyUsage = pickNumber(sub, ["daily_usage_usd"]);
-  const weeklyLimit = pickNumber(sub, ["weekly_limit_usd"]);
-  const weeklyUsage = pickNumber(sub, ["weekly_usage_usd"]);
-  const monthlyLimit = pickNumber(sub, ["monthly_limit_usd"]);
-  const monthlyUsage = pickNumber(sub, ["monthly_usage_usd"]);
-  const expires = shortDate(sub.expires_at);
-  const weeklyReset = compactDurationUntil(weeklyResetAt(sub));
+export function planName(value) {
+  return typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}|\s]+/gu, " ").trim() : "";
+}
 
+function formatSubscriptionLine(root) {
+  const sub = root?.subscription;
   const parts = [];
-  if (dailyLimit > 0 && dailyUsage !== undefined) parts.push(`D ${formatMoney(dailyUsage)}/${formatMoney(dailyLimit)}`);
-  if (weeklyLimit > 0 && weeklyUsage !== undefined) {
-    parts.push(`W ${formatMoney(weeklyUsage)}/${formatMoney(weeklyLimit)}${weeklyReset ? ` ⟳\u2009${weeklyReset}` : ""}`);
+  if (sub) {
+    for (const { period, label, days } of SUBSCRIPTION_WINDOWS) {
+      const limit = pickNumber(sub, [`${period}_limit_usd`]);
+      if (!(limit > 0)) continue;
+      const used = pickNumber(sub, [`${period}_usage_usd`]);
+      parts.push(limitWindow(label, used, limit, subscriptionReset(sub, period, days)));
+    }
+    // A missing or unrecognized limit does not establish an unlimited plan.
+    const limits = SUBSCRIPTION_WINDOWS.map(({ period }) => `${period}_limit_usd`)
+      .filter((key) => Object.hasOwn(sub, key));
+    if (limits.length && limits.every((key) => sub[key] === null || pickNumber(sub, [key]) === 0)) {
+      parts.push("unlimited");
+    }
+    const expires = shortDate(sub.expires_at);
+    if (expires) parts.push(`Exp ${expires}`);
+  } else {
+    parts.push("no active subscription");
   }
-  if (monthlyLimit > 0 && monthlyUsage !== undefined) parts.push(`M ${formatMoney(monthlyUsage)}/${formatMoney(monthlyLimit)}`);
-  if (expires) parts.push(`Exp ${expires}`);
+  const name = planName(root.planName);
+  if (name) parts.push(`plan ${name}`);
   return parts.join(" | ");
 }

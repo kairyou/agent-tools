@@ -1,7 +1,7 @@
 const COUNTER = /\d[\d,.]*[kmbt]?\s*(?:req(?:uest)?s?|tok(?:en)?s?)/i;
 const WINDOW_WITH_COUNTERS = new RegExp(`^((?:today|\\d+d)\\s+\\S.*?)(?:\\s+${COUNTER.source})+$`, "i");
 
-const LIMIT_WINDOW = /^(?:D|W|M|T|Q|\d+[hd]) \S+\/\S+(?:\s|$)/;
+const LIMIT_WINDOW = /^(?:D|W|M|T|Q|credits|\d+[hd]) \S+\/\S+(?:\s|$)/;
 
 // Keep the main reading and quota windows in compact surfaces. The full
 // reading also includes billing details such as expiry and token counts.

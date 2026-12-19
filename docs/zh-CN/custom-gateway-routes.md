@@ -4,6 +4,15 @@
 
 Antigravity CLI 底栏用量从 `~/.gemini/config/config.json` 读取当前启用的 Enterprise Gateway, 包括 CC Switch 写入的网关.
 
+## 内置查询
+
+`providerUsage.preset` 默认为 `auto`, 按域名选择查询接口并复用当前 Agent 的 API Key.
+
+- Ollama Cloud 分开显示套餐消耗和另购余额. Ollama 和 Step Plan 的额度百分比遵循 `quotaDisplay`.
+- StepFun 的 `/step_plan` 路径和小米 MiMo 的 `token-plan-*` 域名查询套餐额度, 普通 API 地址查询余额.
+- Sub2API 在接口提供时显示套餐名称和计费倍率. 标准周窗口按起点加 7 天计算重置时间.
+- SiliconFlow 依赖 `/v1/user/info`. 若返回 HTTP 410, 请在服务商控制台查看余额.
+
 ## 声明路由
 
 编写路由模块, 并在 `providerUsage.routes` 里声明(相对 `~/.agent-tools` 解析). 声明的路由优先探测; `"preset"` 填路由 id 可直接选中.

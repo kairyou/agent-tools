@@ -225,6 +225,153 @@ test("Codex usage reads the experimental bearer token of a quoted provider ID", 
   });
 });
 
+test("direct providers query the selected origin with its API key and regional currency", async (t) => {
+  const { orderedUsageRoutes } = await import("../capabilities/usage/lib/routes.mjs");
+  const cases = [
+    ["ollama.com/api", "/api/balance", { purchased: { balance_usd: "0" } }, "balance $0.0"],
+    ["api.deepseek.com/anthropic", "/user/balance", { balance_infos: [
+      { currency: "CNY", total_balance: "0" },
+      { currency: "USD", total_balance: "9.5", granted_balance: "2", topped_up_balance: "7.5" },
+    ] }, "balance $9.5 · ¥0.0 | granted $2.0 | top-up $7.5"],
+    ["api.moonshot.cn/v1", "/v1/users/me/balance", { data: { available_balance: 3 } }, "balance ¥3.0"],
+    ["api.moonshot.ai/v1", "/v1/users/me/balance", { data: { available_balance: "3" } }, "balance $3.0"],
+    ["api.siliconflow.cn/v1", "/v1/user/info", { data: { balance: "1", totalBalance: "4" } }, "balance ¥4.0"],
+    ["api.siliconflow.com/v1", "/v1/user/info", { data: { totalBalance: 4 } }, "balance $4.0"],
+    ["api.stepfun.com/v1", "/v1/accounts", { balance: 26 }, "balance ¥26.0"],
+    ["api.stepfun.ai/v1", "/v1/accounts", { balance: "0" }, "balance $0.0"],
+    ["api.xiaomimimo.com/v1", "/v1/platform/balance", { balance_infos: [
+      { currency: "CNY", total_available: "55.50" },
+    ] }, "balance ¥55.5"],
+    ...["cn", "sgp", "ams"].map((region) => [
+      `token-plan-${region}.xiaomimimo.com/v1`, "/v1/platform/token_plan",
+      { plan_code: "pro", quota: { total_credits: 10000, used_credits: "1500" } }, "credits 1,500/10,000 | plan pro",
+    ]),
+    ["ai-gateway.vercel.sh/v1", "/v1/credits", {
+      balance: "10.5", total_used: "15", token_pass: { remaining: "2" },
+    }, "balance $10.5 | Token Pass $2.0 | used $15.0"],
+  ];
+  let payload;
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json(payload));
+  for (const [base, path, data, expected] of cases) {
+    const context = { baseUrl: `https://${base}`, key: "test-key" };
+    const routes = await orderedUsageRoutes(context);
+    assert.equal(routes.length, 1, base);
+    payload = data;
+    assert.equal((await routes[0].run(context)).text, expected, base);
+    const [url, options] = request.mock.calls.at(-1).arguments;
+    assert.equal(url, new URL(path, context.baseUrl).href);
+    assert.equal(options.headers.authorization, "Bearer test-key");
+  }
+  assert.equal(request.mock.callCount(), cases.length);
+  const step = { baseUrl: "https://api.stepfun.com/step_plan/v1", key: "test-key" };
+  const steps = await orderedUsageRoutes(step);
+  assert.deepEqual(steps.map((route) => route.id), ["stepfun-plan"]);
+  payload = {
+    plan: { name: "Plus" },
+    quota: {
+      windows: [{ type: "five_hour", used_percent: 20 }, { type: "weekly", total: 40, remaining: 10 }],
+      credit_buckets: [{ total: 100, remaining: 40 }, { total: "50", remaining: "30" }],
+    },
+  };
+  assert.equal((await steps[0].run(step)).text, "5h 20% / 7d 75% | credits 80/150 | plan Plus");
+  assert.equal(request.mock.calls.at(-1).arguments[0], "https://api.stepfun.com/step_plan/v1/usage");
+  for (const baseUrl of ["https://api.deepseek.com.example.org", "http://localhost:11434/v1"]) {
+    const routes = await orderedUsageRoutes({ baseUrl });
+    assert.equal(routes[0].id, "v1-usage");
+  }
+});
+
+test("Ollama separates plan spend from purchased credits and honors quotaDisplay on legacy plans", async () => {
+  const reset = new Date(Date.now() + 90_000).toISOString();
+  let response = {
+    included: { allowance_usd: 100, balance_usd: "72.50", period: { until: reset } },
+    purchased: { balance_usd: 25 },
+  };
+  await withServer((req, res) => {
+    assert.equal(req.url, "/api/balance");
+    res.end(JSON.stringify(response));
+  }, async (baseUrl) => {
+    const query = async (config) => (await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "ollama", config })).systemMessage;
+    assert.equal(await query(), "Plan $27.5/$100 ⟳\u20091m | balance $25.0");
+    response = { included: {
+      session: { remaining_percent: "75", resets_at: reset },
+      weekly: { remaining_percent: 40 },
+    } };
+    assert.equal(await query(), "Session 25% ⟳\u20091m / 7d 60%");
+    assert.equal(await query({ quotaDisplay: "left" }), "Session 75% ⟳\u20091m / 7d 40% left");
+    response = { included: { allowance_usd: 100 } };
+    assert.equal(await query(), undefined);
+  });
+});
+
+test("Sub2API reads key-only windows and keeps the usage when billing is unavailable", async () => {
+  const seen = [];
+  await withServer((req, res) => {
+    seen.push(req.url);
+    if (req.url === "/relay/v1/usage?days=30") {
+      res.end(JSON.stringify({ mode: "quota_limited", rate_limits: [
+        { window: "5h", used: 3, limit: 20 },
+        { window: "7d", used: 25, limit: 80, reset_at: "2020-01-01T00:00:00Z" },
+      ] }));
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  }, async (baseUrl) => {
+    const result = await runProvider({ baseUrl: `${baseUrl}/relay/v1` });
+    assert.equal(result.systemMessage, "5h $3.0/$20.0 | 7d $0.0/$80.0");
+    assert.deepEqual(seen, ["/relay/v1/usage?days=30", "/relay/v1/sub2api/billing"]);
+  });
+});
+
+test("Sub2API distinguishes unlimited, inactive and metered plans and reports the resolved rate", async () => {
+  const { usageSummary } = await import("../capabilities/usage/lib/usage-summary.mjs");
+  const plan = { mode: "unrestricted", planName: "Pro", subscription: { daily_usage_usd: 3, daily_limit_usd: null } };
+  await withServer((req, res) => {
+    if (req.url === "/v1/sub2api/billing") {
+      assert.equal(req.headers.authorization, "Bearer test-key");
+      res.end(JSON.stringify({ object: "sub2api.key_billing", resolved_rate_multiplier: 0.25, group_rate_multiplier: 2 }));
+      return;
+    }
+    assert.equal(req.url, "/v1/usage?days=30");
+    res.end(JSON.stringify({ data: plan }));
+  }, async (baseUrl) => {
+    const query = async () => (await runProvider({ baseUrl, preset: "sub2api" })).systemMessage;
+    assert.equal(await query(), "unlimited | plan Pro | rate 0.25×");
+    delete plan.subscription;
+    assert.equal(await query(), "no active subscription | plan Pro | rate 0.25×");
+    plan.subscription = {
+      daily_limit_usd: 10, daily_usage_usd: 3, daily_reset_at: new Date(Date.now() + 90_000).toISOString(),
+      weekly_limit_usd: 80, weekly_usage_usd: 65, weekly_window_start: "2020-01-01T00:00:00Z",
+      monthly_limit_usd: 200, monthly_usage_usd: 98, monthly_window_start: new Date(Date.now() - 24.5 * 3_600_000).toISOString(),
+      expires_at: "2030-09-01T00:00:00Z",
+    };
+    const text = await query();
+    assert.equal(text, "D $3.0/$10.0 ⟳\u20091m | W $0.0/$80.0 | M $98.0/$200 ⟳\u200928d23h | Exp 09-01 | plan Pro | rate 0.25×");
+    assert.equal(usageSummary(text), text.split(" | Exp")[0]);
+  });
+});
+
+test("missing limits, mixed wallet readings and string timestamps keep their reported usage", async () => {
+  const { formatQuota } = await import("../capabilities/usage/lib/format.mjs");
+  for (const subscription of [{}, { daily_limit_usd: "unknown" }]) {
+    assert.equal(await formatQuota({ mode: "unrestricted", planName: "Pro", subscription }), "plan Pro");
+  }
+  const reset = String(Math.floor(Date.now() / 1000) + 90);
+  const wallet = await formatQuota({
+    mode: "unrestricted", balance: 40,
+    rate_limits: [
+      { window: "5h", used: 3, limit: 10, reset_at: "0" },
+      { window: "7d", used: 6, limit: 50, reset_at: reset },
+    ],
+  });
+  assert.equal(wallet, "balance $40.0 | 5h $3.0/$10.0 | 7d $6.0/$50.0 ⟳\u20091m");
+  const plan = await formatQuota({
+    subscription: { weekly_limit_usd: 10, weekly_usage_usd: 6, weekly_window_start: "0" },
+  });
+  assert.equal(plan, "W $6.0/$10.0");
+});
+
 test("Sub2API weekly limits include the time until reset", async () => {
   const resetInMs = ((3 * 24 + 1) * 60 + 30) * 60 * 1000;
   const weeklyWindowStart = new Date(Date.now() + resetInMs - 7 * 86400 * 1000).toISOString();
