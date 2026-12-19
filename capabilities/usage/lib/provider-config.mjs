@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { parse as parseJsonc } from "jsonc-parser";
+import { serviceRoot } from "./urls.mjs";
 
 function installedUsageHome() {
   // Installed usage bundles sit next to the statusline's dist directory.
@@ -41,7 +42,7 @@ function credentialValue(field) {
   if (typeof name === "string" && Object.hasOwn(process.env, name)) return process.env[name]?.trim();
 }
 
-export function cloudCredentials(id) {
+function providerConfig() {
   // Status lines can need the signing account for a synchronous cache lookup
   // before any asynchronous usage query has loaded the settings.
   if (!cachedConfig) {
@@ -51,7 +52,29 @@ export function cloudCredentials(id) {
       cachedConfig = {};
     }
   }
-  const configured = cachedConfig[id];
+  return cachedConfig;
+}
+
+export function gatewayAccount({ baseUrl, key }) {
+  const accounts = providerConfig().accounts;
+  if (!Array.isArray(accounts) || !URL.canParse(baseUrl)) return;
+  const url = new URL(baseUrl);
+  if (url.username || url.password || url.search || url.hash || !["http:", "https:"].includes(url.protocol)) return;
+  const root = serviceRoot(url.href);
+  const matches = accounts.filter((entry) => typeof entry?.baseUrl === "string" &&
+    URL.canParse(entry.baseUrl) && serviceRoot(new URL(entry.baseUrl).href) === root);
+  const account = matches.find((entry) => key && credentialValue(entry.apiKey) === key) ??
+    matches.find((entry) => entry.apiKey === undefined);
+  if (!account || !["sub2api", "new-api", "aihubmix"].includes(account.type)) return;
+  if (account.type === "aihubmix" && root !== "https://aihubmix.com") return;
+  const token = credentialValue(account.token);
+  const userId = String(account.userId ?? "").trim();
+  if (!token || (account.type === "new-api" && !/^[1-9]\d*$/.test(userId))) return;
+  return { root, type: account.type, token, userId };
+}
+
+export function cloudCredentials(id) {
+  const configured = providerConfig()[id];
   // Resolve the pair together so a missing reference never borrows another account's key.
   if (configured != null) {
     return {
@@ -71,6 +94,13 @@ export function cloudCredentials(id) {
       accessKeyId: process.env.VOLCENGINE_ACCESS_KEY,
       accessKeySecret: process.env.VOLCENGINE_SECRET_KEY,
       sessionToken: process.env.VOLCENGINE_SESSION_TOKEN,
+    };
+  }
+  if (id === "tencent") {
+    return {
+      accessKeyId: process.env.TENCENTCLOUD_SECRET_ID,
+      accessKeySecret: process.env.TENCENTCLOUD_SECRET_KEY,
+      sessionToken: process.env.TENCENTCLOUD_SESSION_TOKEN,
     };
   }
 }

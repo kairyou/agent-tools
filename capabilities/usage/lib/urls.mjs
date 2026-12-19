@@ -18,11 +18,19 @@ const BAILIAN_REGIONS = new Map([
   ["token-plan.ap-southeast-1.maas.aliyuncs.com", "ap-southeast-1"],
 ]);
 
-// Both cloud APIs report the account signing the request, independent of the inference key.
+export function isOpenCodeGo(url) {
+  return url.origin === "https://opencode.ai" && /^\/(?:zen|inference)\/go(?:\/|$)/.test(url.pathname);
+}
+
+// Cloud APIs report the account signing the request, independent of the inference key.
 export function cloudPlanFor(baseUrl) {
   if (!URL.canParse(baseUrl)) return;
   const url = new URL(baseUrl);
   if (url.protocol !== "https:" || url.port) return;
+  if (/^\/plan(?:\/|$)/.test(url.pathname)) {
+    if (url.hostname === "tokenhub.tencentmaas.com") return { id: "tencent", region: "ap-guangzhou" };
+    if (url.hostname === "tokenhub-intl.tencentmaas.com") return { id: "tencent", region: "ap-singapore" };
+  }
   const region = BAILIAN_REGIONS.get(url.hostname);
   if (region) return {
     id: "bailian", region, tokenPlan: url.hostname.startsWith("token-plan."),

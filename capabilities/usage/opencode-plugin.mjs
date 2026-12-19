@@ -1,6 +1,7 @@
 import { queryProviderUsage } from "./lib/query.mjs";
 import { usageAccountCacheKey } from "./lib/cache-policy.mjs";
 import { agentConfig } from "./lib/config.mjs";
+import { isOpenCodeGo } from "./lib/urls.mjs";
 import { formatOutputSpeed, withOutputSpeed } from "./lib/output-speed.mjs";
 import { readUsageSnapshot } from "./lib/cache.mjs";
 import { rememberOpenCodeSession } from "./lib/opencode-session.mjs";
@@ -19,17 +20,18 @@ function providerContext(input) {
   const options = input?.provider?.options || {};
   const providerName = String(input?.model?.providerID || info.id || "opencode");
   const label = String(info.name || providerName);
+  const configuredUrl = process.env.PROVIDER_USAGE_BASE_URL || firstString(options, ["baseURL", "baseUrl", "base_url"]);
+  const modelUrl = configuredUrl || firstString(input.model?.api, ["url"]);
+  const go = URL.canParse(modelUrl) && isOpenCodeGo(new URL(modelUrl));
   return {
     providerName,
     provider: { name: label },
     label,
-    baseUrl:
-      process.env.PROVIDER_USAGE_BASE_URL ||
-      firstString(options, ["baseURL", "baseUrl", "base_url"]),
+    baseUrl: go ? modelUrl : configuredUrl,
     key:
       process.env.PROVIDER_USAGE_API_KEY ||
       process.env.SUB2API_API_KEY ||
-      firstString(options, ["apiKey", "api_key"]),
+      firstString(options, ["apiKey", "api_key"]) || (go ? firstString(info, ["key"]) : ""),
   };
 }
 

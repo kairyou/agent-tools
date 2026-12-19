@@ -188,6 +188,60 @@ test("opencode usage plugins time streaming output independently of provider quo
   }
 });
 
+test("OpenCode Go reads plugin credentials in CLI and live Go requests on desktop, skipping Zen", { timeout: 6000 }, async (t) => {
+  const env = ["AGENT_TOOLS_HOME", "PROVIDER_USAGE_PRESET", "PROVIDER_USAGE_BASE_URL", "PROVIDER_USAGE_API_KEY", "SUB2API_API_KEY"];
+  for (const name of env) {
+    const previous = process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+    delete process.env[name];
+  }
+  process.env.AGENT_TOOLS_HOME = AGENT_HOME;
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ usage: {
+    rolling: { percent: 0 }, weekly: { percent: 24.5 }, monthly: { percent: 99 },
+  } }));
+  const expected = "5h 0% / 7d 24.5% / M 99%";
+  const { AgentToolsUsage } = await import(pathToFileURL(SERVER_PLUGIN));
+  const toast = Promise.withResolvers();
+  const cli = await AgentToolsUsage({ directory: AGENT_HOME, client: { tui: { showToast: ({ body }) => toast.resolve(body.message) } } });
+  await cli["chat.params"]({ sessionID: "go-cli", model: { providerID: "opencode-go", api: { url: "https://opencode.ai/zen/go/v1" } },
+    provider: { info: { key: "cli-key" } } });
+  await cli.event({ event: { type: "session.idle", properties: { sessionID: "go-cli" } } });
+  assert.equal(await toast.promise, expected);
+
+  const { default: desktop } = await import(new URL("../dist/usage/opencode/server.mjs", import.meta.url));
+  let request;
+  let rpc;
+  const step = Promise.withResolvers();
+  const ready = Promise.withResolvers();
+  const sessionID = "go-desktop";
+  const close = await desktop.setup({
+    rpc: { register: async (name, handlers) => {
+      rpc = handlers;
+      return { events: { async emit() {
+        const { quota } = await rpc.read({ sessionID });
+        if (quota) ready.resolve(quota);
+      } } };
+    } },
+    session: { async hook(name, callback) { request = callback; } },
+    event: { async *subscribe() { yield await step.promise; } },
+  });
+  t.after(close);
+  const select = (path) => request({ kind: "primary", sessionID, model: { providerID: "opencode-go" },
+    request: new Request(`https://opencode.ai/${path}`, { headers: { authorization: "Bearer desktop-key" } }) });
+  await select("inference/go/openai/v1/responses");
+  step.resolve({ type: "session.step.ended", data: { sessionID } });
+  assert.equal(await ready.promise, expected);
+  await select("zen/v1/chat/completions");
+  assert.equal((await rpc.read({ sessionID })).quota, "");
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url, options] }) => [url, options.headers.authorization]), [
+    ["https://opencode.ai/zen/go/v1/usage", "Bearer cli-key"],
+    ["https://opencode.ai/zen/go/v1/usage", "Bearer desktop-key"],
+  ]);
+});
+
 test("OpenCode commands isolate sessions and discard quota from replaced credentials", async () => {
   const home = AGENT_HOME;
   const previous = { home: process.env.AGENT_TOOLS_HOME, preset: process.env.PROVIDER_USAGE_PRESET };

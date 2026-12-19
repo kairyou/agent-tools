@@ -180,13 +180,6 @@ export const balanceProviders = {
       pickNumber(data?.data, ["available_balance"]), host === "api.moonshot.ai" ? "USD" : "CNY"
     ),
   },
-  siliconflow: {
-    hosts: ["api.siliconflow.cn", "api.siliconflow.com"],
-    path: "/v1/user/info",
-    format: (data, host) => balance(
-      pickNumber(data?.data, ["totalBalance"]), host === "api.siliconflow.com" ? "USD" : "CNY"
-    ),
-  },
   stepfun: {
     hosts: ["api.stepfun.com", "api.stepfun.ai"],
     path: "/v1/accounts",

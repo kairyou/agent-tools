@@ -4,6 +4,9 @@ import { readdir } from "node:fs/promises";
 import { basename, extname, isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { requestJson } from "./http.mjs";
+import { gatewayAccount } from "./provider-config.mjs";
+import { accountRoutes, withAccountBalance } from "./gateway-account.mjs";
+import { planQueries, glmBooster } from "./plan-queries.mjs";
 import {
   AGENT_TOOLS_HOME,
   agentConfig,
@@ -18,6 +21,7 @@ import {
   serviceRoot,
   joinUrl,
   hostIncludes,
+  isOpenCodeGo,
   usageRouteCacheKey,
 } from "./urls.mjs";
 import {
@@ -33,7 +37,7 @@ import {
   formatClaudeCodeHubLine,
   formatCommandCodeLine,
 } from "./format.mjs";
-import { arkPlan, bailianPlan } from "./cloud-plans.mjs";
+import { arkPlan, bailianPlan, tencentPlan } from "./cloud-plans.mjs";
 import { balanceProviders } from "./provider-balances.mjs";
 import { readRouteCache } from "./cache.mjs";
 
@@ -94,17 +98,16 @@ async function fetchNewApiTokenUsage(context) {
     key: context.key,
     name: "New API token usage",
   });
-  const { quota, used, remaining } = newApiTokenQuota(json);
+  const { quota, used, remaining, unlimited } = newApiTokenQuota(json);
   const scale = await newApiQuotaScale();
-  const quotaForWarning = scale ? quota / scale : quota;
-  const usedForWarning = scale ? used / scale : used;
-  const remainingForWarning = scale ? remaining / scale : remaining;
+  const scaled = (value) => scale && value !== undefined ? value / scale : value;
   const normalized = {
     mode: "quota_limited",
+    unlimited,
     quota: {
-      limit: quotaForWarning,
-      used: usedForWarning,
-      remaining: remainingForWarning,
+      limit: unlimited ? undefined : scaled(quota),
+      used: scaled(used),
+      remaining: scaled(remaining),
     },
     unit: scale ? "USD" : "quota",
     source: "newapi-token",
@@ -171,28 +174,17 @@ async function fetchClaudeCodeHubUsage(context) {
   );
 }
 
-// OpenRouter exposes normal API-key usage at /api/v1/key. Some accounts also
-// expose credits at /api/v1/credits; keep this route isolated because
-// OpenRouter's base URL already includes /api/v1, unlike New API.
+// The account's purchased credits and this key's own limit have different scopes.
 async function fetchOpenRouterUsage(context) {
-  const base = cleanBaseUrl(context.baseUrl).includes("/api/v1")
-    ? cleanBaseUrl(context.baseUrl)
-    : joinUrl(serviceRoot(context.baseUrl), "/api/v1");
-  const endpoints = [
-    { source: "openrouter-key", url: joinUrl(base, "/key") },
-    { source: "openrouter-credits", url: joinUrl(base, "/credits") },
-  ];
-  let lastError;
-  for (const endpoint of endpoints) {
-    try {
-      const json = await requestJson(endpoint.url, { key: context.key, name: endpoint.source });
-      return usageResult(context, endpoint.source, formatOpenRouterLine(json), json);
-    } catch (error) {
-      lastError = error;
-      await debugLog({ source: endpoint.source, error: error.message });
-    }
-  }
-  throw lastError || new Error("OpenRouter usage unavailable");
+  const root = cleanBaseUrl(context.baseUrl);
+  const base = root.endsWith("/api/v1") ? root : joinUrl(serviceRoot(root), "/api/v1");
+  const [key, credits] = await Promise.allSettled([
+    requestJson(joinUrl(base, "/key"), { key: context.key, name: "openrouter-key" }),
+    requestJson(joinUrl(base, "/credits"), { key: context.key, name: "openrouter-credits" }),
+  ]);
+  if (key.status === "rejected" && credits.status === "rejected") throw key.reason;
+  const text = formatOpenRouterLine(key.value, credits.value);
+  return usageResult(context, key.value ? "openrouter-key" : "openrouter-credits", text, key.value ?? credits.value);
 }
 
 // Command Code exposes subscription credits and rolling windows through the
@@ -244,10 +236,10 @@ const USAGE_ROUTES = {
   },
 };
 
-for (const [id, query] of Object.entries({ ark: arkPlan, bailian: bailianPlan })) {
+for (const [id, query] of Object.entries({ ark: arkPlan, bailian: bailianPlan, tencent: tencentPlan })) {
   USAGE_ROUTES[id] = {
     id,
-    path: id === "ark" ? "open.volcengineapi.com" : "/cli/api.json",
+    path: { ark: "open.volcengineapi.com", bailian: "/cli/api.json", tencent: "tokenhub.tencentcloudapi.com" }[id],
     async run(context) {
       const plan = cloudPlanFor(context.baseUrl);
       if (plan?.id !== id) throw new Error(`${id} requires an official plan endpoint`);
@@ -259,6 +251,23 @@ for (const [id, query] of Object.entries({ ark: arkPlan, bailian: bailianPlan })
 }
 
 const balanceRouteByHost = new Map();
+for (const [id, provider] of Object.entries(planQueries)) {
+  for (const host of provider.hosts) balanceRouteByHost.set(host, id);
+  USAGE_ROUTES[id] = {
+    id, path: provider.path,
+    async run(context) {
+      const url = new URL(context.baseUrl);
+      const matches = id === "opencode-go" ? isOpenCodeGo(url) : provider.hosts.includes(url.hostname);
+      if (!matches || url.protocol !== "https:" || url.port || url.username || url.password) {
+        throw new Error(`${id} requires an official endpoint`);
+      }
+      const text = await provider.query(new URL(provider.path, url), context.key);
+      if (!text) throw new Error(`${id} returned no balance or quota`);
+      return usageResult(context, id, text);
+    },
+  };
+}
+
 for (const [id, provider] of Object.entries(balanceProviders)) {
   for (const host of provider.hosts) balanceRouteByHost.set(host, id);
   USAGE_ROUTES[id] = {
@@ -268,8 +277,11 @@ for (const [id, provider] of Object.entries(balanceProviders)) {
       const url = new URL(provider.path, context.baseUrl);
       const auth = provider.rawAuthorization ? { headers: { authorization: context.key } } : { key: context.key };
       const data = await requestJson(url.href, { ...auth, name: id });
-      const text = await provider.format(data, url.hostname);
+      let text = await provider.format(data, url.hostname);
       if (!text) throw new Error(`${id} returned no balance or quota`);
+      if (id === "glm-plan" && url.origin === "https://open.bigmodel.cn") {
+        text += await glmBooster(url, context.key);
+      }
       return usageResult(context, id, text, data);
     },
   };
@@ -358,7 +370,7 @@ async function routeRegistry() {
 
 // Presets primarily select API-key usage protocols. Brand aliases map to a
 // shared protocol when the upstream gateway exposes the same endpoints.
-async function usageRouteIds(context) {
+async function usageRouteIds(context, account) {
   const preset = await usagePreset();
   const routes = {
     "sub2api": ["v1-usage"],
@@ -381,6 +393,10 @@ async function usageRouteIds(context) {
   const cloud = cloudPlanFor(context.baseUrl);
   if (cloud) return [...new Set([...customIds, cloud.id])];
   const url = URL.canParse(context.baseUrl) ? new URL(context.baseUrl) : null;
+  if (url?.hostname === "opencode.ai") return isOpenCodeGo(url) ? [...customIds, "opencode-go"] : customIds;
+  // SiliconFlow retired balance lookup. Avoid probing relay APIs on its inference hosts.
+  if (url?.hostname === "api.siliconflow.cn" || url?.hostname === "api.siliconflow.com") return customIds;
+  if (account) return [...new Set([...customIds, accountRoutes[account.type]])];
   let provider = balanceRouteByHost.get(url?.hostname);
   if (provider === "glm-plan") {
     if (/^\/api\/paas(?:\/|$)/.test(url.pathname)) provider = "glm";
@@ -412,7 +428,12 @@ async function cachedUsageRoute(context, registry) {
 
 export async function orderedUsageRoutes(context) {
   const registry = await routeRegistry();
-  const routeIds = await usageRouteIds(context);
+  const account = gatewayAccount(context);
+  const routeIds = await usageRouteIds(context, account);
+  if (account) {
+    const id = accountRoutes[account.type];
+    if (registry[id] === USAGE_ROUTES[id]) registry[id] = withAccountBalance(registry[id], account);
+  }
   const cached = await cachedUsageRoute(context, registry);
   // The GLM Anthropic URL is shared by plans and wallets. A cached wallet from
   // another key must not shadow the current key's plan on this same URL.

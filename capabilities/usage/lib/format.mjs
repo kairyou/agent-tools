@@ -30,7 +30,7 @@ function formatMaybeMoney(value, unit = "USD") {
   return `${value.toLocaleString("en-US", { maximumFractionDigits: 1 })} ${unit}`;
 }
 
-async function formatNewApiQuota(value) {
+export async function formatNewApiQuota(value) {
   const scale = await newApiQuotaScale();
   if (Number.isFinite(scale) && scale > 0) return formatMoney(value / scale);
   return value.toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -213,20 +213,29 @@ export function newApiTokenQuota(data) {
   if (remaining === undefined && quota !== undefined && used !== undefined) {
     remaining = Math.max(0, quota - used);
   }
-  return { unlimited, quota, used, remaining };
+  // An unlimited key can have a negative token counter even with funds in the account.
+  const account = unlimited ? root?.user_quota ?? root?.userQuota : undefined;
+  const wallet = pickNumber(account, ["total_available", "totalAvailable"]);
+  const plan = pickNumber(account, ["subscription_available", "subscriptionAvailable"]);
+  if (unlimited) {
+    remaining = wallet === undefined && plan === undefined ? undefined : (wallet ?? 0) + (plan ?? 0);
+  }
+  return { unlimited, quota, used, remaining, wallet, plan };
 }
 
 export async function formatNewApiTokenLine(data) {
-  const { unlimited, quota, used, remaining } = newApiTokenQuota(data);
+  const { unlimited, quota, used, remaining, wallet, plan } = newApiTokenQuota(data);
 
   if (!unlimited && quota === undefined && used === undefined && remaining === undefined) {
     throw new Error("NewAPI token usage payload has no quota fields");
   }
 
   const parts = [];
-  if (unlimited) parts.push("unlimited");
+  if (wallet !== undefined) parts.push(`balance ${await formatNewApiQuota(wallet)}`);
+  if (plan !== undefined) parts.push(`plan left ${await formatNewApiQuota(plan)}`);
+  if (unlimited && !parts.length) parts.push("unlimited");
   if (!unlimited && remaining !== undefined) parts.push(`balance ${await formatNewApiQuota(remaining)}`);
-  if (used !== undefined && quota !== undefined) {
+  if (!unlimited && used !== undefined && quota !== undefined) {
     parts.push(`used ${await formatNewApiQuota(used)}/${await formatNewApiQuota(quota)}`);
   } else if (used !== undefined) {
     parts.push(`used ${await formatNewApiQuota(used)}`);
@@ -234,21 +243,41 @@ export async function formatNewApiTokenLine(data) {
   return parts.join(" | ");
 }
 
-export function formatOpenRouterLine(data) {
+export function formatOpenRouterLine(data, credits) {
   const root = usageRoot(data);
-  const limit = pickNumber(root, ["limit", "limit_remaining", "total_credits"]);
+  const account = usageRoot(credits);
+  const purchased = pickNumber(account, ["total_credits"]);
+  const spent = pickNumber(account, ["total_usage"]);
+  const balance = pickNumber(account, ["remaining_credits"]) ??
+    (purchased !== undefined && spent !== undefined ? purchased - spent : undefined);
+  const limit = pickNumber(root, ["limit", "total_credits"]);
   const remaining = pickNumber(root, ["limit_remaining", "remaining_credits"]);
   const used = pickNumber(root, ["usage", "total_usage", "spend"]);
   const reset = compactDurationUntil(root?.[RESET_TIME_FIELDS.OPENROUTER_KEY_LIMIT]);
   const parts = [];
 
-  if (remaining !== undefined) parts.push(`balance ${formatMoney(remaining)}`);
-  if (used !== undefined && limit !== undefined && limit !== remaining) {
+  if (balance !== undefined) parts.push(`balance ${formatMoney(balance)}`);
+  else if (remaining !== undefined) parts.push(`balance ${formatMoney(remaining)}`);
+  if (balance !== undefined && limit !== undefined) {
+    const keyUsed = used ?? (remaining === undefined ? undefined : limit - remaining);
+    const value = keyUsed === undefined ? `limit ${formatMoney(limit)}` : `${formatMoney(keyUsed)}/${formatMoney(limit)}`;
+    parts.push(`key ${value}${reset ? ` ⟳\u2009${reset}` : ""}`);
+  } else if (used !== undefined && limit !== undefined && limit !== remaining) {
     parts.push(`used ${formatMoney(used)}/${formatMoney(limit)}`);
   } else if (used !== undefined) {
     parts.push(`used ${formatMoney(used)}`);
   }
-  if (reset) parts.push(`⟳\u2009${reset}`);
+  if (reset && balance === undefined) parts.push(`⟳\u2009${reset}`);
+
+  const free = root?.free_model_daily_requests;
+  const daily = pickNumber(free, ["limit"]);
+  const left = pickNumber(free, ["remaining"]);
+  const requests = pickNumber(free, ["used"]) ?? (left === undefined ? undefined : daily - left);
+  if (daily > 0 && requests !== undefined) {
+    const midnight = new Date();
+    midnight.setUTCHours(24, 0, 0, 0);
+    parts.push(`free D ${Math.max(0, requests)}/${daily} ⟳\u2009${compactDurationUntil(midnight.getTime())}`);
+  }
 
   if (parts.length === 0) throw new Error("OpenRouter payload has no usage fields");
   return parts.join(" | ");

@@ -1,22 +1,27 @@
 import { queryCachedProviderUsage } from "./lib/query.mjs";
 import { usageAccountCacheKey } from "./lib/cache-policy.mjs";
 import { agentConfig } from "./lib/config.mjs";
+import { isOpenCodeGo } from "./lib/urls.mjs";
 import { formatOutputSpeed } from "./lib/output-speed-format.mjs";
 import { usageRpc } from "./lib/opencode-usage-rpc.mjs";
 import { AgentToolsUsage } from "./opencode-plugin.mjs";
 
 function requestContext({ model, request }) {
   const url = new URL(request.url);
-  const endpoint = /\/(?:chat\/completions|responses|messages)\/?$/.exec(url.pathname);
+  const go = isOpenCodeGo(url);
+  const endpoint = /\/(?:chat\/completions|responses|messages)\/?$/.exec(url.pathname) ||
+    (go && /\/models\/[^/]+:(?:streamGenerateContent|generateContent)$/.exec(url.pathname));
   if (!endpoint || !["https:", "http:"].includes(url.protocol) || url.username || url.password) return;
   const hostname = url.hostname.replace(/\.$/, "");
-  if (["api.openai.com", "api.anthropic.com", "chatgpt.com", "api.x.ai", "opencode.ai"].includes(hostname)) return;
+  if (hostname === "opencode.ai" && !go) return;
+  if (["api.openai.com", "api.anthropic.com", "chatgpt.com", "api.x.ai"].includes(hostname)) return;
   const authorization = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") || "")?.[1];
   const baseUrl = process.env.PROVIDER_USAGE_BASE_URL || url.origin + url.pathname.slice(0, endpoint.index);
   const target = new URL(baseUrl);
   if (!["https:", "http:"].includes(target.protocol) || target.username || target.password || target.search || target.hash) return;
+  const googleKey = go && (request.headers.get("x-goog-api-key") || url.searchParams.get("key"));
   const key = process.env.PROVIDER_USAGE_API_KEY || process.env.SUB2API_API_KEY ||
-    (target.origin === url.origin && (request.headers.get("x-api-key") || authorization));
+    (target.origin === url.origin && (request.headers.get("x-api-key") || authorization || googleKey));
   if (key) return { providerName: model.providerID, baseUrl, key };
 }
 
@@ -84,11 +89,11 @@ export default {
         if (type === "session.step.first-token") {
           state.timing = { assistantMessageID, start: created };
         } else if (type === "session.step.streamed") {
-          if (state.timing?.assistantMessageID === assistantMessageID) state.timing.end = created;
+          if (state.timing && state.timing.assistantMessageID === assistantMessageID) state.timing.end = created;
         } else {
           const timing = state.timing;
           state.timing = undefined;
-          state.speed = type === "session.step.ended" && timing?.assistantMessageID === assistantMessageID
+          state.speed = type === "session.step.ended" && timing && timing.assistantMessageID === assistantMessageID
             ? formatOutputSpeed(data.tokens.output + data.tokens.reasoning, timing.end - timing.start)
             : "";
           // The native step event arrives after the model response even when

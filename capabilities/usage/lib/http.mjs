@@ -128,6 +128,27 @@ function mergeSetCookiePairs(cookieHeader, setCookieHeaders) {
   return merged;
 }
 
+// Keep temporary tokens and signed request details out of relay debug logs and snapshots.
+export async function requestPrivateJson(url, { headers, body, timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS }) {
+  let response;
+  try {
+    response = await fetch(url.href, {
+      method: body === undefined ? "GET" : "POST", headers, body,
+      redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    // Header validation errors can include the entire Authorization or session token.
+    const reason = error?.name === "TimeoutError" ? "timed out" : "failed";
+    throw new Error(`${url.host} request ${reason}`);
+  }
+  if (!response.ok) throw new Error(`${url.host} returned HTTP ${response.status}`);
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(`${url.host} returned invalid JSON`);
+  }
+}
+
 export async function requestJson(url, options = {}) {
   const { key = "", headers = {}, name = "usage", timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS } = options;
   let cookieHeader = "";

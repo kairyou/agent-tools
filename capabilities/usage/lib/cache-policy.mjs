@@ -1,5 +1,5 @@
 import { scryptSync } from "node:crypto";
-import { cloudCredentials } from "./provider-config.mjs";
+import { cloudCredentials, gatewayAccount } from "./provider-config.mjs";
 import { cloudPlanFor, usageRouteCacheKey } from "./urls.mjs";
 
 // Retention bounds abandoned accounts without a cleanup timer. Display freshness
@@ -16,13 +16,15 @@ export function usageAccountCacheKey({ baseUrl, key } = {}) {
   const credentials = cloud && cloudCredentials(cloud.id);
   const accountId = credentials?.accessKeySecret ? credentials.accessKeyId : null;
   const route = cloud ? JSON.stringify([base, accountId]) : base;
-  const identity = JSON.stringify([route, key]);
+  const account = !cloud && gatewayAccount({ baseUrl, key });
+  const secret = account ? JSON.stringify([key, account.type, account.userId, account.token]) : key;
+  const identity = JSON.stringify([route, secret]);
   const cached = accountKeys.get(identity);
   if (cached) return cached;
 
   // Relay credentials can be short. Use a memory-hard derivation and a stable
   // gateway salt so all agents share the same fingerprint for this account.
-  const fingerprint = scryptSync(key, route, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 ** 2 });
+  const fingerprint = scryptSync(secret, route, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 ** 2 });
   const accountKey = ACCOUNT_KEY_PREFIX + fingerprint.toString("hex");
   if (accountKeys.size === MAX_ENTRIES) accountKeys.delete(accountKeys.keys().next().value);
   accountKeys.set(identity, accountKey);

@@ -235,8 +235,6 @@ test("direct providers query the selected origin with its API key and regional c
     ] }, "balance $9.5 · ¥0 | granted $2 | top-up $7.5"],
     ["api.moonshot.cn/v1", "/v1/users/me/balance", { data: { available_balance: 3 } }, "balance ¥3"],
     ["api.moonshot.ai/v1", "/v1/users/me/balance", { data: { available_balance: "3" } }, "balance $3"],
-    ["api.siliconflow.cn/v1", "/v1/user/info", { data: { balance: "1", totalBalance: "4" } }, "balance ¥4"],
-    ["api.siliconflow.com/v1", "/v1/user/info", { data: { totalBalance: 4 } }, "balance $4"],
     ["api.stepfun.com/v1", "/v1/accounts", { balance: 26 }, "balance ¥26"],
     ["api.stepfun.ai/v1", "/v1/accounts", { balance: "0" }, "balance $0"],
     ["api.xiaomimimo.com/v1", "/v1/platform/balance", { balance_infos: [
@@ -263,6 +261,9 @@ test("direct providers query the selected origin with its API key and regional c
     assert.equal(options.headers.authorization, "Bearer test-key");
   }
   assert.equal(request.mock.callCount(), cases.length);
+  for (const baseUrl of ["https://api.siliconflow.cn/v1", "https://api.siliconflow.com/v1"]) {
+    assert.deepEqual(await orderedUsageRoutes({ baseUrl }), []);
+  }
   const step = { baseUrl: "https://api.stepfun.com/step_plan/v1", key: "test-key" };
   const steps = await orderedUsageRoutes(step);
   assert.deepEqual(steps.map((route) => route.id), ["stepfun-plan"]);
@@ -456,6 +457,72 @@ test("expired Sub2API windows omit the reset countdown", async () => {
   }, async (baseUrl) => {
     const payload = await runProvider({ baseUrl: `${baseUrl}/v1`, preset: "sub2api" });
     assert.equal(payload.systemMessage, "W $0/$480");
+  });
+});
+
+test("OpenRouter combines purchased funds, key limits and free requests even when one endpoint fails", async () => {
+  let hasKey = true;
+  await withServer((req, res) => {
+    if (req.url === "/api/v1/credits") return res.end(JSON.stringify({ data: { total_credits: 20, total_usage: 3.5 } }));
+    if (!hasKey) return res.writeHead(403).end("{}");
+    res.end(JSON.stringify({ data: {
+      usage: 2, limit: 10, limit_remaining: 8, free_model_daily_requests: { remaining: 38, limit: 50 },
+    } }));
+  }, async (baseUrl) => {
+    const query = async () => (await runProvider({ baseUrl, preset: "openrouter" })).systemMessage;
+    assert.match(await query(), /^balance \$16\.5 \| key \$2\/\$10 \| free D 12\/50 ⟳\u2009/);
+    hasKey = false;
+    assert.equal(await query(), "balance $16.5");
+  });
+});
+
+test("New API reads an unlimited key's wallet and subscription separately and ignores stale token counters", async () => {
+  const data = { unlimited_quota: true, remain_quota: -500000, used_quota: 2500000,
+    total_quota: 0, user_quota: { total_available: 5000000, subscription_available: 1500000 } };
+  await withServer((req, res) => res.end(JSON.stringify({ data })), async (baseUrl) => {
+    const query = async () => (await runProvider({ baseUrl, preset: "new-api" })).systemMessage;
+    assert.equal(await query(), "balance $10 | plan left $3 | used $5");
+    data.user_quota = { subscription_available: 0 };
+    assert.equal(await query(), "plan left $0 | used $5");
+    delete data.user_quota;
+    assert.equal(await query(), "unlimited | used $5");
+  });
+});
+
+test("account credentials are scoped to one gateway, key and protocol, with private failures and key fallback", async () => {
+  const calls = [];
+  await withServer((req, res) => {
+    calls.push([req.url, req.headers.authorization, req.headers["new-api-user"]]);
+    if (req.url === "/api/v1/user/profile") return res.end(JSON.stringify({ data: { balance: 23 } }));
+    if (req.url === "/api/user/self") {
+      if (req.headers.authorization === "fixture-private") return res.end(JSON.stringify({ data: { quota: 3000000 } }));
+      return res.writeHead(401).end(JSON.stringify({ message: req.headers.authorization }));
+    }
+    if (req.url === "/api/usage/token/") return res.end(JSON.stringify({ data: { remain_quota: 500000 } }));
+    res.end(JSON.stringify({ mode: "quota_limited", quota: { used: 3, limit: 10 } }));
+  }, async (baseUrl) => {
+    const temp = mkdtempSync(join(tmpdir(), "agent-tools-gateway-"));
+    const agentHome = join(temp, "agent");
+    const account = { type: "new-api", baseUrl, token: { env: "TEST_PANEL_TOKEN" }, userId: 42, apiKey: "test-key" };
+    const query = async (token) => (await runProvider({
+      baseUrl: baseUrl + "/v1", agentHome, codexHome: join(temp, "codex"),
+      config: { accounts: [{ ...account, apiKey: "other", token: "wrong" }, account], debug: true },
+      env: { TEST_PANEL_TOKEN: token },
+    })).systemMessage;
+    assert.equal(await query("fixture-private"), "balance $6 | key left $1");
+    assert.ok(calls.some(([path, auth, id]) => path === "/api/user/self" && auth === "fixture-private" && id === "42"));
+    assert.equal(await query("fixture-rejected"), "balance $1");
+    account.type = "sub2api";
+    assert.equal(await query("fixture-jwt"), "balance $23 | Q $3/$10");
+    assert.ok(calls.some(([path, auth]) => path === "/api/v1/user/profile" && auth === "Bearer fixture-jwt"));
+    account.baseUrl += "/different";
+    assert.equal(await query("wrong"), "Q $3/$10");
+    assert.ok(calls.every(([, auth]) => !auth.includes("wrong")));
+    const snapshot = readFileSync(join(agentHome, "cache/usage-snapshot.json"), "utf8");
+    assert.equal(Object.keys(JSON.parse(snapshot).items).length, 4);
+    for (const file of ["cache/usage-snapshot.json", "cache/usage-refresh-state.json", "logs/usage-debug.log"]) {
+      assert.doesNotMatch(readFileSync(join(agentHome, file), "utf8"), /fixture-|test-key/);
+    }
   });
 });
 

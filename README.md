@@ -135,8 +135,9 @@ Built-in routes include Sub2API, One API (including OneHub and DoneHub), New API
 Claude Code Hub, OpenRouter, and Command Code. Compatibility depends on the
 gateway version and enabled usage endpoints.
 Usage detects balances or plan limits for Ollama Cloud, DeepSeek, Moonshot,
-SiliconFlow, StepFun, Xiaomi MiMo, Vercel AI Gateway, GLM/Z.AI, MiniMax and Kimi Code.
-Set [cloud credentials](docs/en/custom-gateway-routes.md#cloud-credentials) for Bailian and Volcengine Ark in `config.jsonc` or environment variables.
+StepFun, Xiaomi MiMo, Vercel AI Gateway, GLM/Z.AI, MiniMax, Kimi Code,
+OpenCode Go, ModelScope, AiHubMix, ClinePass, Mistral Vibe and Synthetic.
+For [gateway account balances](docs/en/custom-gateway-routes.md#gateway-accounts) or [cloud credentials](docs/en/custom-gateway-routes.md#cloud-credentials) for Bailian, Volcengine Ark and Tencent Cloud, see the setup examples.
 
 ```bash
 npx -y @kairyou/agent-tools@latest usage -a codex
@@ -168,9 +169,10 @@ Direct connections to OpenAI or Anthropic skip gateway queries. If a query retur
     "quotaDisplay": "used", // quota percentage (used | left)
     // auto | sub2api | openai-compatible | one-api | one-hub |
     // done-hub | new-api | claude-code-hub | openrouter | commandcode |
-    // ollama | deepseek | moonshot | siliconflow | stepfun | stepfun-plan |
+    // ollama | deepseek | moonshot | stepfun | stepfun-plan |
     // mimo | mimo-plan | vercel | glm | glm-plan | minimax | minimax-plan |
-    // kimi-code | bailian | ark | <custom-route-id>
+    // kimi-code | opencode-go | modelscope | aihubmix | cline | mistral |
+    // synthetic | bailian | ark | tencent | <custom-route-id>
     "preset": "auto", // auto-detect, or select one protocol listed above
     "days": 30,       // how many recent days of spend to count
     "outputSpeed": false, // true: show estimated output speed (tok/s)

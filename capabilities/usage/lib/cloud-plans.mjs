@@ -1,31 +1,15 @@
-// Ark and Model Studio query the cloud account, using their signed control-plane APIs.
+// Cloud plans query the account using signed control-plane APIs.
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { DEFAULT_REQUEST_TIMEOUT_MS } from "./http.mjs";
+import { requestPrivateJson } from "./http.mjs";
 import { cloudCredentials } from "./provider-config.mjs";
-import { pickNumber } from "./format.mjs";
-import { durationLabel, percentWindows } from "./plan-windows.mjs";
+import { formatCredits, pickNumber, planName } from "./format.mjs";
+import { countdown, durationLabel, percentWindows } from "./plan-windows.mjs";
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const hmac = (key, text) => createHmac("sha256", key).update(text).digest();
 
-// Keep temporary tokens and signed request details out of relay debug logs and snapshots.
-async function post(url, headers, body) {
-  let response;
-  try {
-    response = await fetch(url.href, {
-      method: "POST", headers, body, redirect: "error", signal: AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS),
-    });
-  } catch (error) {
-    // Header validation errors can include the entire Authorization or session token.
-    const reason = error?.name === "TimeoutError" ? "timed out" : "failed";
-    throw new Error(`${url.host} request ${reason}`);
-  }
-  if (!response.ok) throw new Error(`${url.host} returned HTTP ${response.status}`);
-  try {
-    return await response.json();
-  } catch {
-    throw new Error(`${url.host} returned invalid JSON`);
-  }
+function post(url, headers, body) {
+  return requestPrivateJson(url, { headers, body });
 }
 
 function canonicalPost(url, headers, digest) {
@@ -35,6 +19,82 @@ function canonicalPost(url, headers, digest) {
   const lines = names.map((name) => `${name}:${fields[name]}\n`).join("");
   const request = ["POST", url.pathname, url.search.slice(1), lines, signed, digest].join("\n");
   return { signed, hash: sha256(request) };
+}
+
+async function tencentRequest(credentials, region, action, params) {
+  const { accessKeyId, accessKeySecret, sessionToken } = credentials;
+  const url = new URL("https://tokenhub.tencentcloudapi.com/");
+  const body = JSON.stringify(params);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
+  const headers = { "content-type": "application/json; charset=utf-8", "x-tc-action": action.toLowerCase() };
+  const { signed, hash } = canonicalPost(url, headers, sha256(body));
+  const scope = [date, "tokenhub", "tc3_request"];
+  const key = scope.reduce((key, part) => hmac(key, part), `TC3${accessKeySecret}`);
+  const stamp = scope.join("/");
+  const signature = hmac(key, ["TC3-HMAC-SHA256", timestamp, stamp, hash].join("\n")).toString("hex");
+  headers.authorization = `TC3-HMAC-SHA256 Credential=${accessKeyId}/${stamp}, SignedHeaders=${signed}, Signature=${signature}`;
+  headers["x-tc-action"] = action;
+  headers["x-tc-region"] = region;
+  headers["x-tc-timestamp"] = String(timestamp);
+  headers["x-tc-version"] = "2026-03-22";
+  if (sessionToken) headers["x-tc-token"] = sessionToken;
+  const reply = await post(url, headers, body);
+  if (!reply?.Response || reply.Response.Error) throw new Error(`Tencent Cloud ${action} failed`);
+  return reply.Response;
+}
+
+function tencentReset(plan, pack) {
+  const end = plan.TokenSummary?.CycleEndTime;
+  if (end) return end;
+  const start = new Date(pack.StartTime);
+  if (!Number.isFinite(start.getTime()) || (pack.CycleUnit && pack.CycleUnit !== "month")) return;
+  const now = new Date();
+  const elapsed = (now.getUTCFullYear() - start.getUTCFullYear()) * 12 + now.getUTCMonth() - start.getUTCMonth();
+  const cycle = Math.max(1, elapsed, Number(pack.CurrentCycle) || 0);
+  function boundary(months) {
+    // Clamp Jan 29-31 to February's last day without shifting later renewals.
+    const date = new Date(start);
+    date.setUTCMonth(start.getUTCMonth() + months + 1, 0);
+    date.setUTCDate(Math.min(start.getUTCDate(), date.getUTCDate()));
+    return date.getTime();
+  }
+  let reset = boundary(cycle);
+  if (reset <= now) reset = boundary(cycle + 1);
+  const expiry = Date.parse(pack.ExpireTime);
+  return expiry < reset ? expiry : reset;
+}
+
+export async function tencentPlan({ region }) {
+  const credentials = cloudCredentials("tencent");
+  if (!credentials.accessKeyId || !credentials.accessKeySecret) {
+    throw new Error("Tencent Cloud requires TENCENTCLOUD_SECRET_ID and TENCENTCLOUD_SECRET_KEY or providerUsage.tencent");
+  }
+  const teams = [];
+  let offset = 0;
+  while (true) {
+    const list = await tencentRequest(credentials, region, "DescribeTokenPlanList", { Offset: offset, Limit: 100 });
+    const page = list.TokenPlanSet;
+    if (!Array.isArray(page) || !page.length) break;
+    teams.push(...page.filter((team) => team?.TeamId));
+    offset += page.length;
+    if (!(offset < list.TotalCount)) break;
+  }
+  const readings = await Promise.all(teams.map(async (team) => {
+    const detail = await tencentRequest(credentials, region, "DescribeTokenPlan", { TeamId: team.TeamId }).catch(() => null);
+    const plan = { ...team, ...detail };
+    const pack = { ...team.PackageInfo, ...detail?.PackageInfo };
+    const used = pickNumber(pack, ["TotalUsed"]);
+    const cycle = pickNumber(pack, ["CycleQuota"]);
+    const limit = cycle > 0 ? cycle : pickNumber(pack, ["TotalQuota"]);
+    if (used === undefined || !(limit > 0)) return "";
+    const label = teams.length > 1 ? `${planName(team.Name) || planName(team.TeamId)} ` : "";
+    const unit = plan.ProductType === "enterprise-auto" ? "tokens" : "credits";
+    const status = planName(plan.Status);
+    const suffix = status && status.toLowerCase() !== "enable" ? ` (${status})` : "";
+    return `${label}${unit} ${formatCredits(used)}/${formatCredits(limit)}${countdown(tencentReset(plan, pack))}${suffix}`;
+  }));
+  return readings.filter(Boolean).join(" | ");
 }
 
 function usedPercent(used, total) {
