@@ -28,6 +28,44 @@ test("portable output and opt-in fixes retain their behavior", () => {
   assert.doesNotMatch(review, /ReportFindings|\bThen Read\b|\bGrep\b|\$\{/);
 });
 
+test("adapt the branch base without replacing nearby upstream instructions", () => {
+  const snapshot = readJson(CURRENT_FILE);
+  for (const name of ["review", "simplify"]) {
+    const section = snapshot.texts[name];
+    section.text = section.text.replace(/^## Phase 0[^\n]*\n\n[\s\S]*?(?=\n\n)/m, "$& Keep this upstream sentence.");
+    section.sha256 = sha256(section.text);
+  }
+  for (const skill of Object.values(renderSkills(snapshot))) {
+    assert.match(skill, /upstream\/main/);
+    assert.match(skill, /git diff <base>\.\.\.HEAD/);
+    assert.doesNotMatch(skill, /git diff (?:"?@\{upstream\}|origin\/HEAD|main)\.\.\.|git diff HEAD~1/);
+    assert.match(skill, /Keep this upstream sentence\./);
+    assert.match(skill, /git diff HEAD`/);
+  }
+});
+
+test("review separates severity scales, removes the JSON target and limits fixes by cause", () => {
+  const snapshot = readJson(CURRENT_FILE);
+  const review = renderSkills(snapshot)["at-review"];
+  assert.match(review, /Use the selected format's severity labels and ordering/);
+  assert.match(review, /High\|Medium\|Low/);
+  const schema = snapshot.texts.output.text.match(/```json[\s\S]*?```/i)[0];
+  assert.ok(review.includes(schema));
+  assert.doesNotMatch(review, /at least \d+ findings|whatever its kind or severity/);
+  assert.match(review, /introduced, worsened or re-exposed/);
+  assert.match(review, /Report other pre-existing issues without editing them/);
+});
+
+test("an ambiguous count target cannot silently remove JSON requirements", () => {
+  const snapshot = readJson(CURRENT_FILE);
+  for (const name of ["review", "output"]) {
+    const section = snapshot.texts[name];
+    section.text += "\n\nReport at least 3 findings\nand at most 10 findings.";
+    section.sha256 = sha256(section.text);
+  }
+  assert.throws(() => renderSkills(snapshot), /Unexpected minimum/);
+});
+
 test("hosted review target guidance stays read-only and supports private-host fallbacks", () => {
   const reference = fs.readFileSync(
     path.join(ROOT, "skills/workflow/at-review/references/review-targets.md"),
@@ -132,6 +170,10 @@ test("runtime command capture keeps Markdown as the default and JSON and fixes o
     ] }],
   });
   const captured = [request(review), request(`${review}\n\n${fixes}`), request(simplify)];
+  const alternative = review.replace("## Output\n\nReturn at most 10", "## Output format\n\nReturn up to\n**10**");
+  const capture = (text) => extractRuntimeSkills([request(text), request(text + "\n\n" + fixes), request(simplify)]);
+  assert.match(capture(alternative).texts.output.text, /Return up to/);
+  assert.throws(() => capture(alternative.replace("**10**", "**20**")), /Unexpected output contract/);
   const value = extractRuntimeSkills(captured);
   assert.deepEqual(Object.fromEntries(Object.entries(value.texts).map(([name, section]) => [name, section.text])),
     { review, output, fixes, simplify });
@@ -164,11 +206,19 @@ test("portable rendering tolerates upstream tool and wording changes", () => {
     .replace("repo-root CLAUDE.md", "repo-root CLAUDE.local.md");
   future.texts.output.text = future.texts.output.text.replaceAll("ReportFindings", "PublishReview");
   future.texts.simplify.text = future.texts.simplify.text
+    .replace("Run `git diff @{upstream}...HEAD`", 'Run\n`git diff "@{upstream}...HEAD"`')
     .replace("4 independent review agents", "6 independent review agents")
     .replace("four agents to complete, dedup findings", "6 agents to complete, dedup findings");
+  for (const name of ["review", "output"]) {
+    const section = future.texts[name];
+    section.text += "\n\nAim for at least\n7 findings. If fewer genuine findings exist, include confidence levels.";
+  }
   for (const section of Object.values(future.texts)) section.sha256 = sha256(section.text);
 
   const rendered = renderSkills(future);
+  assert.doesNotMatch(rendered["at-review"], /at least\s+7 findings/);
+  assert.match(rendered["at-review"], /If fewer genuine findings exist, include confidence levels/);
+  assert.match(rendered["at-simplify"], /git diff <base>\.\.\.HEAD/);
   assert.match(rendered["at-review"], /Then read the enclosing function/);
   assert.match(rendered["at-review"], /search for the symbol/);
   assert.match(rendered["at-review"], /host-specific reporting tool/);

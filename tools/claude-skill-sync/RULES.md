@@ -48,17 +48,17 @@ text change participates in candidate review.
 
 ## Local adaptations
 
-- Markdown findings by default; the official JSON contract is scoped to `--json`.
-- Apply the official fixes section only when `--fix` was passed.
+- Rank Markdown and `--json` findings using each format's own severity scale. Keep
+  the JSON schema and upper bound and remove the target minimum.
+- Apply `--fix` only to issues introduced, worsened or re-exposed by the change.
 - Use common file-reading and search verbs and generalize Agent and host-reporting tool names.
 - Include `AGENTS.md` and agent-level instructions alongside `CLAUDE.md`.
-- Quote `@{upstream}` for PowerShell and express shell restrictions as command guidance.
+- Adapt the default diff base and fallback in Phase 0 for both skills.
 - Use portable skill names and frontmatter.
 - Add read-only hosted PR/MR target guidance through `references/review-targets.md`.
 
-Portability rewrites normalize tool and instruction-file names across formatting
-and naming variations. They do not infer workflow changes; upstream text changes
-remain part of the candidate diff for review.
+Portability rewrites preserve the surrounding upstream instructions. Review
+changes to the original snapshot alongside the generated diff.
 
 The output contract is located using text extracted from the same package, not a
 fixed sentence. Other upstream content, including unavailable-Agent fallback

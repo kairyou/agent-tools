@@ -39,7 +39,8 @@ npx -y skills@latest add kairyou/agent-tools --skill at-commit -g -y
 npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
 ```
 
-`/at-review [--fix] [<PR/MR-URL|分支|路径>]`. 私有 PR/MR 需有读取权限. `--fix` 仅修复匹配的工作树.
+`/at-review [--fix] [<PR/MR-URL|分支|路径>]`. 私有 PR/MR 需有读取权限.
+`--fix` 仅在匹配的工作树中修复本次改动引入, 加重或重新触发的问题.
 
 ### at-simplify
 

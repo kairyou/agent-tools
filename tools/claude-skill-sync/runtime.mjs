@@ -7,9 +7,10 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const MODEL = "claude-sonnet-4-6";
-const REVIEW = "/code-review high --max-findings 10";
+const MAX_FINDINGS = 10;
+const REVIEW = `/code-review high --max-findings ${MAX_FINDINGS}`;
 const COMMANDS = [REVIEW, `${REVIEW} --fix`, "/simplify"];
-const SELECTION = { effort: "high", agentAvailable: true, hostReporting: false, maxFindings: 10 };
+const SELECTION = { effort: "high", agentAvailable: true, hostReporting: false, maxFindings: MAX_FINDINGS };
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 
@@ -30,10 +31,12 @@ function commandText(request, command) {
 export function extractRuntimeSkills(requests) {
   if (requests.length !== COMMANDS.length) throw new Error("Incomplete Claude runtime capture");
   const [review, withFix, simplify] = COMMANDS.map((command, index) => commandText(requests[index], command));
-  const outputSections = review.split(/\n(?=## Output[ \t]*\n)/);
+  const outputSections = review.split(/\n(?=## Output(?: format)?[ \t]*\n)/i);
   const output = outputSections[1];
+  const plain = output?.replace(/[*_`]/g, "").replace(/\s+/g, " ");
+  const limit = plain?.match(/\b(?:at most|up to|no more than|(?:a )?maximum of) (\d+) (?:objects|findings|items)\b/i);
   if (!/^`high effort\b/i.test(review) || outputSections.length !== 2 ||
-      !/^```json[ \t]*\n/m.test(output) || !/\bat most 10\b/i.test(output)) {
+      !/^```json[ \t]*\n/im.test(output) || Number(limit?.[1]) !== SELECTION.maxFindings) {
     throw new Error("Unexpected output contract in Claude runtime review");
   }
   const fixes = withFix.startsWith(`${review}\n`) ? withFix.slice(review.length).trim() : "";

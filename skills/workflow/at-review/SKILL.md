@@ -17,7 +17,7 @@ You are reviewing for **recall** at high effort: catch every real bug a careful 
 
 ## Phase 0 — Gather the diff
 
-Unless a review target is named above, run `git diff origin/HEAD...HEAD` by itself, exactly as written, to get the unified diff under review: the whole branch against the default branch. Only if that fails, or it and `git diff HEAD` both print nothing, run `git diff main...HEAD`, with the default branch's name in place of `main` if it has another (`git branch -a` lists the branches), or `git diff HEAD~1` if you can't tell the base. Do not construct a diff command using any of these forms: `@{upstream}` or `@{u}` next to `..` or `...`, commands grouped in parentheses, and shell variables such as `$?`. If there are uncommitted changes, or the range diff is empty, also run `git diff HEAD` and include the working-tree changes in scope — the review often runs before the commit. If a PR number, branch name, or file path was passed as an argument, review that target instead. Treat this diff as the review scope.
+Unless a review target is named above, choose the default branch from `git branch -a` as `<base>` (prefer the target remote, e.g. `upstream/main` in a fork) and run `git diff <base>...HEAD` to get the unified diff under review: the whole branch against the default branch. Do not construct a diff command using any of these forms: `@{upstream}` or `@{u}` next to `..` or `...`, commands grouped in parentheses, and shell variables such as `$?`. If there are uncommitted changes, or the range diff is empty, also run `git diff HEAD` and include the working-tree changes in scope — the review often runs before the commit. If a PR number, branch name, or file path was passed as an argument, review that target instead. Treat this diff as the review scope.
 
 ## Phase 1 — Find candidates (3 correctness angles + 1 conventions angle, up to 6 each)
 
@@ -51,6 +51,8 @@ Pool all candidates. Dedup near-duplicates only (same defect, same location, sam
 
 ## Output
 
+Use the selected format's severity labels and ordering.
+
 Unless `--json` was explicitly passed, the main agent's final answer is a Markdown report, nothing else. Structure it exactly:
 
 **Summary** - 1-2 sentences on the review scope and what was found. If the diff was empty, write exactly "No changes to review." and stop. If no findings remain, write exactly "No findings." and stop.
@@ -67,7 +69,7 @@ Unless `--json` was explicitly passed, the main agent's final answer is a Markdo
 
 Only when `--json` was explicitly passed, follow this output contract:
 
-Target **at least 5 findings**. If fewer genuine findings exist, emit what you have — do not invent to hit the floor.
+Report only genuine findings.
 
 Return findings as a JSON array of at most 10 objects:
 
@@ -106,9 +108,10 @@ Ranked most-severe first. If more than 10 survive, keep the 10 most severe. If n
 
 Only apply anything when `--fix` was passed. Otherwise skip this entire section.
 
+Apply the instructions below only to issues introduced, worsened or re-exposed by this change. Report other pre-existing issues without editing them.
+
 After producing the findings list, apply the
-findings to the working tree instead of stopping at the report: fix each one
-directly, whatever its kind or severity.
+findings to the working tree instead of stopping at the report: fix each eligible finding.
 Skip any finding whose fix would change intended behavior, require changes well
 outside the reviewed diff, or that you judge to be a false positive — note the
 skip rather than arguing with it. Finish with a brief summary of what was fixed

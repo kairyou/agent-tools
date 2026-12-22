@@ -41,7 +41,8 @@ and abstraction issues.
 npx -y skills@latest add kairyou/agent-tools --skill at-review -g -y
 ```
 
-`/at-review [--fix] [<pr-or-mr-url|branch|path>]`. Private PRs and MRs require read access. `--fix` applies to the matching working tree only.
+`/at-review [--fix] [<pr-or-mr-url|branch|path>]`. Private PRs and MRs require read access.
+`--fix` only fixes issues introduced, worsened or re-exposed by the change in the matching working tree.
 
 ### at-simplify
 

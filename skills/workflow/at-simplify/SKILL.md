@@ -14,8 +14,7 @@ find. Do not look for correctness bugs — that is what `at-review` is for.
 
 ## Phase 0 — Gather the diff
 
-Run `git diff "@{upstream}...HEAD"` (or `git diff main...HEAD` / `git diff HEAD~1`
-if there's no upstream) to get the unified diff under review. If there are
+Choose the default branch from `git branch -a` as `<base>` (prefer the target remote, e.g. `upstream/main` in a fork) and run `git diff <base>...HEAD` to get the unified diff under review. If there are
 uncommitted changes, or the range diff is empty, also run `git diff HEAD` and
 include the working-tree changes in scope — the review often runs before the
 commit. If a PR number, branch name, or file path was passed as an argument,

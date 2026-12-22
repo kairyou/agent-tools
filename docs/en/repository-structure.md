@@ -24,4 +24,5 @@ agent-tools/
 └── scripts/           # Install, sync, validation, and maintenance scripts.
 ```
 
+`at-review` and `at-simplify` prefer the target remote's default branch when comparing local branches.
 For upstream skill maintenance, see the [sync workflow](../../tools/claude-skill-sync/README.md).

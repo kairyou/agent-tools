@@ -24,4 +24,5 @@ agent-tools/
 └── scripts/           # 安装, 同步, 校验和仓库维护脚本.
 ```
 
+`at-review` 和 `at-simplify` 比较本地分支时, 优先使用目标远端的默认分支.
 上游 skill 的维护参见[同步流程](../../tools/claude-skill-sync/README.md).
